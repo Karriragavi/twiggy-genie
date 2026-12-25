@@ -144,6 +144,7 @@ def search(uid,args:SearchArgs):
         if args.min_rating is not None and r["rating"]<args.min_rating: continue
         matched=[]
         for d in MENUS[r["id"]]:
+            if args.veg_type and d["veg_type"]!=args.veg_type: continue
             if q and q not in d["name"].lower() and q not in r["name"].lower() and q not in r["cuisine"].lower(): continue
             err=safety_error(d,r,p,extra_diets,args.exclude_allergens)
             if err and not (err=="Restaurant is closed" and not args.open_only and not safety_error(d,{**r,"is_open":True},p,extra_diets,args.exclude_allergens)): continue
