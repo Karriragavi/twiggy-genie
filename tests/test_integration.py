@@ -91,6 +91,52 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         else:self.assertEqual(a["status"],"refused")
         if a["status"]=="refused":await chat("review cart")
         o=await chat("yes");self.assertEqual(o["status"],"ordered")
+    async def test_spoken_amount_and_unknown_allergy_fail_closed(self):
+        token=await self.token(budget=900,allergens=[])
+        h={"Authorization":"Bearer "+token}
+        async def chat(text):
+            r=await self.http.post("/api/chat",headers=h,json={"text":text});r.raise_for_status();return r.json()
+        async def cart():return (await self.http.get("/api/cart",headers=h)).json()
+        self.assertEqual((await chat("vegetarian spicy food under free no peanuts"))["status"],"clarify")
+        self.assertFalse((await cart())["items"])
+        result=await chat("under three hundred")
+        self.assertEqual(result["status"],"preview");ct=await cart()
+        self.assertLess(ct["total"],300);self.assertEqual(ct["max_total"],299)
+        self.assertTrue(all("peanut" not in x["dish"]["allergens"] and x["dish"]["veg_type"]=="veg" for x in ct["items"]))
+        self.assertFalse((await self.http.get("/api/orders",headers=h)).json()["orders"])
+        await chat("clear cart")
+        self.assertEqual((await chat("dosa no sesame"))["status"],"refused");self.assertFalse((await cart())["items"])
+        self.assertEqual((await chat("dosa"))["status"],"refused");self.assertFalse((await cart())["items"])
+        await chat("no")
+        self.assertEqual((await chat("spicy food under 1"))["status"],"clarify");self.assertFalse((await cart())["items"])
+        # Direct MCP alias enforcement cannot be bypassed by a different name.
+        token2=await self.token(allergens=["cashew"])
+        async with self.mcp(token2) as client:
+            bad=fixture(lambda d,r:r["city"]=="Bengaluru" and r["is_open"] and d["veg_type"]=="veg" and "tree_nut" in d["allergens"])
+            await self.call(client,"add_to_cart",{"dish_id":bad["id"]},True)
+    async def test_quantity_edit_rechecks_new_allergy(self):
+        t=await self.token(budget=1500,allergens=[]);h={"Authorization":"Bearer "+t}
+        peanut_dish=fixture(lambda d,r:r["city"]=="Bengaluru" and r["is_open"] and d["veg_type"]=="veg" and "peanut" in d["allergens"])
+        async with self.mcp(t) as client:await self.call(client,"add_to_cart",{"dish_id":peanut_dish["id"]})
+        r=await self.http.post("/api/chat",headers=h,json={"text":"review cart"});self.assertEqual(r.json()["status"],"preview")
+        r=await self.http.post("/api/chat",headers=h,json={"text":"make it two without peanuts"});self.assertEqual(r.json()["status"],"refused")
+        ct=(await self.http.get("/api/cart",headers=h)).json()
+        self.assertEqual(ct["items"][0]["quantity"],1)
+        r=await self.http.post("/api/chat",headers=h,json={"text":"yes"});self.assertEqual(r.json()["status"],"clarify")
+        r=await self.http.post("/api/chat",headers=h,json={"text":"review cart"});self.assertEqual(r.json()["status"],"clarify")
+        self.assertFalse((await self.http.get("/api/orders",headers=h)).json()["orders"])
+    async def test_named_swap_uses_destination_not_source(self):
+        t=await self.token(budget=1500);h={"Authorization":"Bearer "+t}
+        name=SAFE["name"].split(" (")[0].lower()
+        replacement=fixture(lambda d,r:r["city"]=="Bengaluru" and r["is_open"] and d["veg_type"]=="veg" and "peanut" not in d["allergens"] and d["name"].split(" (")[0].lower()!=name)
+        dest=replacement["name"].split(" (")[0].lower()
+        async with self.mcp(t) as client:await self.call(client,"add_to_cart",{"dish_id":SAFE["id"]})
+        r=await self.http.post("/api/chat",headers=h,json={"text":f"swap {name} for {dest}"});r.raise_for_status()
+        self.assertEqual(r.json()["status"],"preview")
+        ct=(await self.http.get("/api/cart",headers=h)).json()
+        self.assertEqual(len(ct["items"]),1)
+        self.assertIn(dest,ct["items"][0]["dish"]["name"].lower())
+        self.assertFalse((await self.http.get("/api/orders",headers=h)).json()["orders"])
     async def test_expiry_and_lifecycle(self):
         # The test runner owns this isolated SQLite DB; fast-forward the clock fixtures.
         import sqlite3

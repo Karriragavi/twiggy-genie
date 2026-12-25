@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
 VegType = Literal["veg", "egg", "nonveg"]
 CITIES = {"Bengaluru": (12.968,77.5871), "Mumbai": (19.059,72.8782), "Delhi": (28.6225,77.2146), "Hyderabad": (17.3892,78.4804), "Chennai": (13.0689,80.2747), "Pune": (18.5116,73.8745)}
-ALIASES = {"peanuts":"peanut","groundnut":"peanut","groundnuts":"peanut","tree nuts":"tree_nut","tree nut":"tree_nut","nuts":"tree_nut","tree_nuts":"tree_nut","milk":"dairy","lactose":"dairy","eggs":"egg","wheat":"gluten","soya":"soy","prawns":"shellfish","shrimp":"shellfish","crab":"shellfish"}
+ALIASES = {"peanuts":"peanut","groundnut":"peanut","groundnuts":"peanut","tree nuts":"tree_nut","tree nut":"tree_nut","nuts":"tree_nut","tree_nuts":"tree_nut","milk":"dairy","lactose":"dairy","eggs":"egg","wheat":"gluten","soya":"soy","prawns":"shellfish","shrimp":"shellfish","crab":"shellfish","prawn":"shellfish","crabs":"shellfish","shrimps":"shellfish","almond":"tree_nut","almonds":"tree_nut","cashew":"tree_nut","cashews":"tree_nut","walnut":"tree_nut","walnuts":"tree_nut","pistachio":"tree_nut","pistachios":"tree_nut","hazelnut":"tree_nut","hazelnuts":"tree_nut","pecan":"tree_nut","pecans":"tree_nut","ground nut":"peanut","ground nuts":"peanut","ground-nut":"peanut","ground-nuts":"peanut","peanut oil":"peanut","groundnut oil":"peanut","soybean":"soy","soybeans":"soy","soya bean":"soy","soya beans":"soy","milk protein":"dairy","milk solids":"dairy","cheese":"dairy","butter":"dairy","ghee":"dairy","curd":"dairy","yogurt":"dairy","yoghurt":"dairy","wheat flour":"gluten","maida":"gluten"}
 KNOWN_ALLERGENS = {"peanut","tree_nut","dairy","egg","gluten","soy","shellfish"}
 
 def allergens_normalize(items):

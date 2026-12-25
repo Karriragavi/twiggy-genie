@@ -57,3 +57,22 @@ The volume-capable Docker entrypoint assigns state directory ownership and drops
 - Model and speech recognition run behind a shared nonblocking CPU slot; the small model subprocess exits after inference and speech model objects are released, avoiding multiple resident models. Model timeout/failure falls back to clarification or the deterministic planner.
 - Microphone or uploaded WAV is converted to bounded mono PCM (16 kHz, 16-bit, at most 15 seconds), validated before offline recognition; unauthenticated, oversized and corrupt requests are rejected. The server only returns transcript and confidence metadata. The browser fills editable text without sending, and the human submits then independently reviews the usual order preview. Synthetic speech output uses stdin with a fixed argument list and no shell. Audio is not persisted to the order database. Speech confidence is informational only.
 - The existing external-model adapter is optional. OpenRouter paid model IDs are blocked; when free-only is explicitly configured, only free OpenRouter endpoints are accepted. The default Docker integration uses local models, so chat inference and speech incur no paid API charges.
+
+### v1.3 review and constraint retention
+
+- Offline ASR exposes unrestricted and vocabulary-assisted acoustic candidates;
+  discrepant English results can trigger a sequential second locale, under the
+  existing bounded inference lock. Client-side audio replay and explicit choice
+  precede an editable composer; no voice API can change a cart.
+- Spoken money/time parsing and allergen aliases are deterministic. Unknown
+  ingredient exclusions fail closed. Numeric limits are not inferred by the
+  language model.
+- Semantic retrieval covers all 46 dish families. Local FLAN-T5 proposes only
+  allowlisted queries; a five-minute pending intent stores the original
+  constraints and cart revision. Follow-up constraints can only tighten them.
+  Checkout requires a real guarded MCP preview and separate confirmation.
+- A rejected quantity edit containing new restrictions preserves an unresolved
+  clarification; checkout of the original cart is blocked until the diner
+  resolves or explicitly declines the request.
+- Weather service/proxy errors are non-fatal; time-of-day recommendations still
+  use constrained catalogue search. No new external API or credential required.

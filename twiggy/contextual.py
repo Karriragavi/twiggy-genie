@@ -31,7 +31,7 @@ def get_weather(city):
                 cur=res.json()["current"]; temp=float(cur["temperature_2m"])
                 condition="rainy" if float(cur["precipitation"])>0 or int(cur["weather_code"]) in range(51,100) else "hot" if temp>=32 else "cool" if temp<=20 else "pleasant"
                 result=(condition,f"{condition.title()} · {temp:.0f}°C")
-        except (httpx.HTTPError,KeyError,ValueError,TypeError):result=None
+        except (httpx.HTTPError,KeyError,ValueError,TypeError,ImportError,OSError):result=None
         cache[city]=(time.monotonic()+(900 if result else 120),result)
         return result
 
