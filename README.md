@@ -401,3 +401,7 @@ TEST_BASE="$BASE" TEST_VOICE_LIVE=true python tests/test_voice.py
 ```
 
 Hosting is on Railway's existing, no-card free trial, subject to its usage credit and expiry. No paid LLM or speech service is configured.
+
+Raw public outputs: [all 40 eval cases](eval-public-v1.2-results.json) and [all 18 Inspector checks](inspector-public-v1.2-results.json). The files were fetched from the public verification branch and matched against the actual test outputs byte-for-byte. The browser also showed the AI trace with FLAN-T5-small INT8, two read-only MCP calls, and an empty cart while asking whether the diner meant idli sambar.
+
+Supplemental integration regression: all **13/13 network-compatible tests** in tests/test_integration.py passed on public HTTPS (205.68 s). The first remote attempt used the local-only test client's proxy-disabled default and could not resolve the host; the rerun supplied the environment's HTTPS proxy and trusted CA without changing application logic or assertions. The remaining 14th test directly fast-forwards a disposable SQLite fixture and passed locally; it was intentionally not executed against the persistent public database. Live lifecycle progression is independently covered by the bonus SSE test.
