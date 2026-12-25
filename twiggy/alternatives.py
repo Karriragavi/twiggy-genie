@@ -28,6 +28,7 @@ async def discover(client,p,profile,cart,target=None):
     """
     required=constraints(p,profile,cart)
     args={"limit":120,"sort_by":"price",**{k:v for k,v in required.items() if v is not None}}
+    if p.meat_only:args["veg_type"]="nonveg"
     if p.min_spice is not None:args["min_spice"]=p.min_spice
     if p.max_spice is not None:args["max_spice"]=p.max_spice
     base_total=cart["total"]-(target["subtotal"] if target else 0)
@@ -70,7 +71,7 @@ async def discover(client,p,profile,cart,target=None):
                         "requires_profile_budget_change":total>profile["budget"],
                         "blocked_by_cart_cap":cart.get("max_total") is not None and total>cart["max_total"],
                         "requires_extra_confirmation":total>2000})
-    return {"reason":reason,"requested":p.query or p.cuisine or "requested meal","quantity":p.quantity,
+    return {"reason":reason,"requested":p.query or p.cuisine or ("non-vegetarian meal" if p.meat_only else "requested meal"),"quantity":p.quantity,
             "budget":budget,"profile_budget":profile["budget"],"options":options,
             "expires_at":time.time()+OFFER_TTL,"revision":cart["revision"],"intent":p.model_dump(),
             "target_id":target["dish"]["id"] if target else None}

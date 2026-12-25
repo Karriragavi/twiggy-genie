@@ -35,6 +35,7 @@ class Intent(BaseModel):
     query:str|None=None
     cuisine:str|None=None
     diet:Diet|None=None
+    meat_only:bool=False
     exclude_allergens:list[str]=Field(default_factory=list)
     budget:int|None=Field(default=None,ge=0)
     eta:int|None=Field(default=None,ge=1)
@@ -89,11 +90,13 @@ CUISINES=sorted(set(r["cuisine"].lower() for r in c.RESTAURANTS.values()),key=le
 WORDS={"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,"eight":8,"nine":9,"ten":10,"ek":1,"do":2,"teen":3,"chaar":4,"paanch":5}
 def normalize_language(text):
     t=normalize_numbers(text.lower().strip().translate(str.maketrans("०१२३४५६७८९","0123456789")))
+    # Normalize the compound before the general Hindi vegetarian aliases.
+    t=re.sub(r"नॉन[ -]?वेज","nonveg",t)
     # Common Devanagari voice transcripts as well as Romanized Hinglish.
     for original,normalized in sorted({
         "हाँ":"haan","हां":"haan","जी हाँ":"ji haan","ऑर्डर कर दो":"order kar do","ऑर्डर करो":"order karo",
         "नहीं":"nahi","अभी नहीं":"abhi nahi","मूंगफली":"mungfali","मूँगफली":"mungfali","बिना":"bina",
-        "शाकाहारी":"shakahari","सिर्फ वेज":"sirf veg","वेज चाहिए":"veg chahiye","वेज":"vegetarian",
+        "मांसाहारी":"nonveg","नॉन वेज":"nonveg","नॉन-वेज":"nonveg","चिकन":"chicken","मटन":"mutton","शाकाहारी":"shakahari","सिर्फ वेज":"sirf veg","वेज चाहिए":"veg chahiye","वेज":"vegetarian",
         "कम तीखा":"kam teekha","तीखा नहीं":"teekha nahi","तीखा":"teekha","मसालेदार":"masaledar",
         "रुपये":"rupaye","रुपए":"rupaye","के अंदर":"ke andar","से कम":"se kam","मिनट":"minute",
         "दो कर दो":"do kar do","तीन कर दो":"teen kar do","कार्ट दिखाओ":"cart dikhao","कार्ट खाली करो":"cart khali karo",
@@ -101,6 +104,7 @@ def normalize_language(text):
         "दूध":"doodh","अंडा":"anda","एलर्जी":"allergy","से एलर्जी है":"se allergy hai",
         "मुझे":"mujhe","चाहिए":"chahiye","भेजो":"bhejo","में":"mein",
     }.items(),key=lambda pair:-len(pair[0])):t=t.replace(original,normalized)
+    t=re.sub(r"\bnon[ -]+veg(?:etarian)?\b","nonveg",t)
     # Romanized Hindi and common Hinglish phrasing; the original remains visible.
     patterns=[
         (r"\b(?:mungfali|moongfali|moongphali|singdana)\b","peanut"),
@@ -140,10 +144,17 @@ def parse(text):
     if not p.query:p.query=next((x for x in ("biryani","paneer","dosa","noodles","fried rice","chicken","prawn","rice","salad","thali") if re.search(r"(?<!\w)"+re.escape(x)+r"s?(?!\w)",t)),None)
     if not p.query:p.cuisine=next((x for x in CUISINES if x in t),None)
     if "dessert" in t and not p.query:p.cuisine="Desserts"
+    # A non-veg profile permits all dishes; a positive non-veg meal request
+    # instead asks for actual meat/fish. Do not let "non veg food" match
+    # the vegetarian phrase "veg food", or let a preference relax the profile.
+    nonveg=r"\bnon[ -]?veg(?:etarian)?\b"
+    no_meat=r"\b(?:no|without|avoid|do not want|don't want|never eat)\s+"+nonveg
+    dietary_text=re.sub(nonveg,"",t)
+    p.meat_only=bool(re.search(nonveg,re.sub(no_meat,"",t)))
     if re.search(r'\bjain\b',t):p.diet="jain"
-    elif re.search(r'\b(?:vegetarian|vegan|veg only|pure veg|veg food|i am veg|i\'m veg|no meat|no non[- ]?veg)\b',t) and not re.search(r"non[- ]?vegetarian",t):p.diet="veg"
+    elif re.search(r'\b(?:vegetarian|vegan|veg only|pure veg|veg food|i am veg|i\'m veg|no meat)\b',dietary_text) or re.search(no_meat,t):p.diet="veg"
     elif re.search(r'\beggetarian\b',t):p.diet="eggetarian"
-    p.exclude_allergens=extract_allergens(t)
+    p.exclude_allergens=extract_allergens(re.sub(no_meat,"vegetarian",t))
     if p.diet=="veg" and re.search(r"\bno meat\b",t):
         p.exclude_allergens=[a for a in p.exclude_allergens if a!="meat"]
     # A vegan label is not present in this catalogue: ask instead of claiming
@@ -168,12 +179,13 @@ def parse(text):
     if p.quantity==1 and re.search(r"\b(?:chahiye|mangao|bhejo|order karo)\b",t):
         match=re.search(r"\b(ek|do|teen|chaar|paanch|[1-9]\d?)\s+(?:[a-z]+\s+){0,2}(?:chahiye|mangao|bhejo|order karo)\b",t)
         if match:p.quantity=int(match[1]) if match[1].isdigit() else WORDS[match[1]]
-    p.ambiguous=bool(re.search(r'something nice|anything nice|surprise me|food please|something good',t) and not(p.query or p.cuisine or p.budget or p.eta or p.min_spice or p.max_spice or p.diet))
+    p.ambiguous=bool(re.search(r'something nice|anything nice|surprise me|food please|something good',t) and not(p.query or p.cuisine or p.budget or p.eta or p.min_spice or p.max_spice or p.diet or p.meat_only))
     return p
 def merge_pending(p, prior, text):
     """A reply to semantic clarification inherits the original restrictions."""
     prior=Intent.model_validate(prior)
     p.exclude_allergens=allergens_normalize(prior.exclude_allergens+p.exclude_allergens)
+    p.meat_only=p.meat_only or prior.meat_only
     if prior.diet:p.diet=prior.diet if not p.diet else min((p.diet,prior.diet),key=alternatives.DIET_RANK.__getitem__)
     for k in ("budget","eta","max_spice"):
         values=[v for v in (getattr(p,k),getattr(prior,k)) if v is not None]
@@ -221,7 +233,7 @@ async def select_alternative(client,uid,state,number,new_budget):
     required=alternatives.constraints(p,profile,cart)
     menu=await client.call("get_menu",{"restaurant_id":option["restaurant_id"]})
     found=next((d for d in menu["dishes"] if d["id"]==option["dish_id"]),None)
-    if not found or not found["available"] or found["price"]!=option["unit_price"] or found["city"]!=profile["city"] or not c.diet_ok(found,required["diet"]) or set(required["exclude_allergens"]) & set(found["allergens"]) or set(required["exclude_allergens"])-KNOWN_ALLERGENS or (required["max_eta_minutes"] and found["eta_minutes"]>required["max_eta_minutes"]) or (p.min_spice and found["spice_level"]<p.min_spice) or (p.max_spice and found["spice_level"]>p.max_spice):
+    if not found or not found["available"] or found["price"]!=option["unit_price"] or (p.meat_only and found["veg_type"]!="nonveg") or found["city"]!=profile["city"] or not c.diet_ok(found,required["diet"]) or set(required["exclude_allergens"]) & set(found["allergens"]) or set(required["exclude_allergens"])-KNOWN_ALLERGENS or (required["max_eta_minutes"] and found["eta_minutes"]>required["max_eta_minutes"]) or (p.min_spice and found["spice_level"]<p.min_spice) or (p.max_spice and found["spice_level"]>p.max_spice):
         c.set_chat_state(uid,{**state,"offer":None,"confirmation_id":None,"stage":None})
         return response("The quoted dish no longer meets your constraints. Please request fresh options.","refused")
     args={"dish_id":option["dish_id"],"quantity":option["quantity"],"max_total":cap,"expected_revision":offer["revision"],
@@ -317,6 +329,9 @@ async def plan(client,uid,text):
     if pending and pending.get("kind")=="budget" and p.budget is None:
         c.set_chat_state(uid,pending_state(state,p,cart,"budget"))
         return response("Please state the budget explicitly in rupees, for example 'under ₹300'. Your other restrictions are retained.","clarify")
+    if p.meat_only and (p.diet in ("veg","jain","eggetarian") or profile["diet"]!="nonveg" or any(d!="nonveg" for d in cart.get("required_diets",[]))):
+        c.set_chat_state(uid,pending_state(state,p,cart))
+        return response("Your requested non-vegetarian dish conflicts with your current dietary restrictions. Nothing was added. If your preference has genuinely changed, choose Non-veg in My profile and repeat your request; otherwise I can help with a vegetarian meal.","refused")
     if p.budget==0:
         return response("No positive-price dish fits that budget. Nothing was added. Could you specify a higher amount?","clarify")
     if p.min_spice is not None and p.max_spice is not None and p.min_spice>p.max_spice:
@@ -331,6 +346,7 @@ async def plan(client,uid,text):
     if quantity_edit or named_edit:
         hits=cart["items"] if quantity_edit else [i for i in cart["items"] if named_edit[1] in i["dish"]["name"].lower()]
         if len(hits)!=1:return response("Which dish should I change the quantity of?","clarify")
+        if p.meat_only and hits[0]["dish"]["veg_type"]!="nonveg":return response("That cart item is vegetarian. Please request a specific non-vegetarian replacement.","clarify")
         qty=int(quantity_edit[1] if quantity_edit else named_edit[2])
         if not 1<=qty<=100:return response("Choose a quantity from 1 to 100, or remove the item.","clarify")
         args={"dish_id":hits[0]["dish"]["id"],"quantity":qty,"set_quantity":True,"exclude_allergens":p.exclude_allergens}
@@ -359,13 +375,13 @@ async def plan(client,uid,text):
     cost=0.0;llm_used=False
     # Only a recognized dish or cuisine can resolve an earlier semantic
     # clarification; a numeric answer alone must not pick an unrelated dish.
-    if pending and pending.get("kind")!="budget" and not (p.query or p.cuisine):
+    if pending and pending.get("kind")!="budget" and not (p.query or p.cuisine or p.meat_only):
         c.set_chat_state(uid,pending_state(state,p,cart))
         return response("Your restrictions are saved for this request. Which dish or cuisine did you mean?","clarify")
     # The local model proposes only an allowlisted dish name. All extracted
     # budget, diet, time, quantity and allergen rules remain independent.
-    semantic=bool(not (p.query or p.cuisine) and local_llm.configured() and local_llm.anchors(t))
-    no_fields=not (p.query or p.cuisine or p.budget is not None or p.eta or p.min_spice or p.max_spice or p.diet or p.exclude_allergens)
+    semantic=bool(not (p.query or p.cuisine or p.meat_only) and local_llm.configured() and local_llm.anchors(t))
+    no_fields=not (p.query or p.cuisine or p.budget is not None or p.eta or p.min_spice or p.max_spice or p.diet or p.meat_only or p.exclude_allergens)
     if semantic or no_fields:
         p,cost,llm_used=await llm_intent(t,p)
         if llm_used and p._llm_model==local_llm.MODEL:
@@ -377,7 +393,7 @@ async def plan(client,uid,text):
         if semantic and not llm_used:
             c.set_chat_state(uid,pending_state(state,p,cart))
             return response("Could you name the dish you meant? I won't pick an unrelated item; your original restrictions remain in effect.","clarify")
-    if not (p.query or p.cuisine or p.budget or p.eta or p.min_spice or p.max_spice or p.diet or p.exclude_allergens):
+    if not (p.query or p.cuisine or p.budget or p.eta or p.min_spice or p.max_spice or p.diet or p.meat_only or p.exclude_allergens):
         return response("What would you prefer — a cuisine, a specific dish, or a budget?","clarify",cost=cost,llm_used=llm_used,llm_model=p._llm_model)
     state={**state,"pending_intent":None}
     c.set_chat_state(uid,{**state,"confirmation_id":None,"stage":None,"offer":None})
@@ -402,6 +418,7 @@ async def plan(client,uid,text):
     limit=available//p.quantity
     effective=alternatives.constraints(p,profile,cart)
     args={"limit":20,"exclude_allergens":effective["exclude_allergens"]}
+    if p.meat_only:args["veg_type"]="nonveg"
     if preferred_restaurant:args["restaurant_id"]=preferred_restaurant
     group=p.quantity>=5 and not p.budget
     for k,v in {"query":p.query,"cuisine":p.cuisine,"diet":effective["diet"],"max_price":max(1,limit) if not group else None,"max_eta_minutes":effective["max_eta_minutes"],"min_spice":p.min_spice,"max_spice":p.max_spice}.items():
@@ -412,7 +429,7 @@ async def plan(client,uid,text):
         # Explicit restaurant requests and allergy-specific refusals need no
         # arbitrary substitution. Food requests can receive a separate quote.
         explicit_restaurant=bool(p.query in REST or re.search(r"\b(?:order|get food|food) from\b",t))
-        if not explicit_restaurant and (p.query or p.cuisine=="Desserts"):
+        if not explicit_restaurant and (p.query or p.cuisine=="Desserts" or p.meat_only):
             offered=await offer_alternative(client,uid,state,p,profile,cart,target,cost,llm_used)
             if offered:return offered
         extra=" Any order above ₹2,000 requires a second explicit confirmation." if group else ""
@@ -426,7 +443,7 @@ async def plan(client,uid,text):
         return response(f"That quantity needs at least ₹{minimum}, above your ₹{budget} budget. Please increase your profile budget or choose fewer items."+(" Orders above ₹2,000 require a second explicit confirmation." if minimum>2000 or p.quantity>=10 else "")+" Nothing was added.","high_value" if minimum>2000 or p.quantity>=10 else "refused",cost=cost,llm_used=llm_used,llm_model=p._llm_model)
     dish=feasible[0]
     menu=await client.call("get_menu",{"restaurant_id":dish["restaurant_id"]})
-    if not any(x["id"]==dish["id"] and x["available"] for x in menu["dishes"]):return response("That dish is unavailable.","refused")
+    if not any(x["id"]==dish["id"] and x["available"] and (not p.meat_only or x["veg_type"]=="nonveg") for x in menu["dishes"]):return response("That dish is unavailable.","refused")
     args={"dish_id":dish["id"],"quantity":p.quantity,"exclude_allergens":p.exclude_allergens,"expected_revision":cart["revision"]}
     if p.budget:args["max_total"]=p.budget
     if p.diet:args["diet"]=p.diet

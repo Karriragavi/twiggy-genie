@@ -509,3 +509,17 @@ with v1.3 filenames. The public integration harness uses the same test
 assertions with a trusted HTTPS proxy/CA and excludes only the direct local-DB
 fixture. Railway hosting remains on the existing limited no-card trial; it is
 not guaranteed permanent free hosting. No paid model or speech API is used.
+
+## v1.3.1 non-vegetarian ordering correction
+
+- The fresh demo account now uses the diet, city, allergens and budget chosen
+  on the welcome form. Existing users can explicitly update **My profile**.
+  Selecting Non-veg is never done silently by chat.
+- An unrestricted non-veg profile permits vegetarian and non-vegetarian meals.
+  A specific request for “non veg food” (including Hinglish/Hindi) instead uses
+  the exact `veg_type="nonveg"` search filter, including alternative quotes.
+  The same optional typed MCP search filter is intersected with the authenticated
+  profile, so a vegetarian, Jain or eggetarian account cannot use it to
+  bypass dietary protection. Allergen, budget and confirmation rules remain.
+- New regression tests cover all four profile diets, exact category filtering,
+  generic non-veg requests, negated non-veg and cross-turn restrictions.

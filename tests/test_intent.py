@@ -39,6 +39,13 @@ class Intent(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(parse("order ten paneer biryanis").quantity,10)
         self.assertEqual(parse("तीन सौ रुपये के अंदर तीखा वेज चाहिए").budget,299)
         self.assertIsNone(parse("price under three hundred").query)
+    async def test_explicit_nonveg_is_not_vegetarian_or_unrestricted(self):
+        for text in ("non veg food", "non-vegetarian food", "non veg chahiye", "नॉन वेज चाहिए"):
+            p=parse(text);self.assertTrue(p.meat_only,text);self.assertIsNone(p.diet,text)
+        p=parse("no non veg");self.assertFalse(p.meat_only);self.assertEqual(p.diet,"veg");self.assertEqual(p.exclude_allergens,[])
+        p=parse("I am vegetarian, give me non veg");self.assertTrue(p.meat_only);self.assertEqual(p.diet,"veg")
+        p=merge_pending(parse("under 300"),parse("non veg without peanuts").model_dump(),"under 300")
+        self.assertTrue(p.meat_only);self.assertEqual(p.exclude_allergens,["peanut"])
     async def test_allergy_aliases_and_unknown_exclusions(self):
         self.assertEqual(parse("allergic to almonds and sesame").exclude_allergens,["sesame","tree_nut"])
         self.assertEqual(parse("without peanuts and no dairy").exclude_allergens,["dairy","peanut"])

@@ -13,7 +13,7 @@ mcp_app=mcp.streamable_http_app()
 async def lifespan(app):
     c.init()
     async with mcp.session_manager.run():yield
-app=FastAPI(title="Twiggy Commerce & Genie",version="1.3.0",lifespan=lifespan)
+app=FastAPI(title="Twiggy Commerce & Genie",version="1.3.1",lifespan=lifespan)
 bearer=HTTPBearer(auto_error=False)
 def auth(credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
     token=credentials.credentials if credentials else "";a=c.authenticate(token)
@@ -22,7 +22,7 @@ def auth(credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
 @app.exception_handler(c.DomainError)
 async def err(req,e):return JSONResponse({"detail":str(e)},status_code=e.status)
 @app.get("/health")
-def health():return {"status":"ok","restaurants":len(c.RESTAURANTS),"dishes":len(c.DISHES),"version":"1.3.0","persistent_volume":bool(os.getenv("RAILWAY_VOLUME_MOUNT_PATH")),"llm_configured":agent.llm_configured(),"llm_backend":agent.llm_backend(),"voice":voice.capabilities()}
+def health():return {"status":"ok","restaurants":len(c.RESTAURANTS),"dishes":len(c.DISHES),"version":"1.3.1","persistent_volume":bool(os.getenv("RAILWAY_VOLUME_MOUNT_PATH")),"llm_configured":agent.llm_configured(),"llm_backend":agent.llm_backend(),"voice":voice.capabilities()}
 @app.post("/api/eval/token")
 def eval_token(p:Profile):
     if os.getenv("TWIGGY_EVAL_ENABLED","true").lower()!="true":raise HTTPException(404)

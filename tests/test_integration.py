@@ -91,6 +91,24 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         else:self.assertEqual(a["status"],"refused")
         if a["status"]=="refused":await chat("review cart")
         o=await chat("yes");self.assertEqual(o["status"],"ordered")
+    async def test_explicit_nonveg_search_and_profile_guard(self):
+        for diet in ("veg","jain","eggetarian","nonveg"):
+            t=await self.token(diet=diet);headers={"Authorization":"Bearer "+t}
+            async with self.mcp(t) as s:
+                found=await self.call(s,"search_restaurants",{"veg_type":"nonveg","max_price":299})
+                ds=[d for r in found["restaurants"] for d in r["matching_dishes"]]
+                self.assertEqual(bool(ds),diet=="nonveg")
+                self.assertTrue(all(d["veg_type"]=="nonveg" and "peanut" not in d["allergens"] for d in ds))
+            r=await self.http.post("/api/chat",headers=headers,json={"text":"something non veg under 300, no peanuts"});r.raise_for_status();result=r.json()
+            if diet=="nonveg":
+                self.assertEqual(result["status"],"preview")
+                cart=result["preview"]["cart"]
+                self.assertLess(cart["total"],300)
+                self.assertTrue(all(i["dish"]["veg_type"]=="nonveg" and "peanut" not in i["dish"]["allergens"] for i in cart["items"]))
+            else:
+                self.assertEqual(result["status"],"refused")
+                self.assertEqual((await self.http.get("/api/cart",headers=headers)).json()["items"],[])
+            self.assertEqual((await self.http.get("/api/orders",headers=headers)).json()["orders"],[])
     async def test_spoken_amount_and_unknown_allergy_fail_closed(self):
         token=await self.token(budget=900,allergens=[])
         h={"Authorization":"Bearer "+token}
