@@ -12,3 +12,5 @@
 #groupResults{max-height:220px;overflow:auto}
 .context-picks p,.context-picks small{font-size:.75rem;color:inherit;opacity:.75}
 #voiceLanguage{border:0;background:transparent;color:inherit;max-width:56px;font-size:.78rem}
+
+.voice-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:7px 0 0;color:var(--muted);font-size:11px}.voice-tools .subtle{font-size:11px;padding:5px 9px}.voice-tools audio{width:100%;height:32px}.voice-tools [hidden]{display:none!important}
