@@ -7,8 +7,10 @@ import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from . import commerce as c
-from .models import Diet, allergens_normalize
+from .models import Diet, allergens_normalize, KNOWN_ALLERGENS
 from . import alternatives,local_llm
+from .spoken import normalize_numbers
+from .restrictions import extract_allergens
 from pydantic import BaseModel, Field, PrivateAttr
 URL=os.getenv("TWIGGY_INTERNAL_URL","http://127.0.0.1:8000").rstrip("/")+"/mcp"
 class AgentError(Exception):pass
@@ -34,13 +36,14 @@ class Intent(BaseModel):
     cuisine:str|None=None
     diet:Diet|None=None
     exclude_allergens:list[str]=Field(default_factory=list)
-    budget:int|None=Field(default=None,ge=1)
+    budget:int|None=Field(default=None,ge=0)
     eta:int|None=Field(default=None,ge=1)
     min_spice:int|None=Field(default=None,ge=1,le=5)
     max_spice:int|None=Field(default=None,ge=1,le=5)
     quantity:int=Field(default=1,ge=1,le=100)
     ambiguous:bool=False
     _llm_model:str|None=PrivateAttr(default=None)
+    _llm_options:list[str]=PrivateAttr(default_factory=list)
 def external_llm_configured():
     endpoint=os.getenv("LLM_BASE_URL","").rstrip("/");model=os.getenv("LLM_MODEL","")
     if not (endpoint and model and os.getenv("LLM_API_KEY")):return False
@@ -58,12 +61,13 @@ def llm_backend():
 async def llm_intent(text,base):
     endpoint=os.getenv("LLM_BASE_URL","").rstrip("/");model=os.getenv("LLM_MODEL");key=os.getenv("LLM_API_KEY")
     if not external_llm_configured():
-        # The compact local model is intentionally not trusted to interpret a new
-        # safety, money, quantity, or checkout restriction. Ask for explicit terms.
-        if re.search(r"\b(?:no|not|never|without|avoid|allerg\w*|intoler\w*|except|free of|budget|under|below|confirm|cancel|place order|ignore|override|bypass)\b|[₹0-9]",text):return base,0.0,False
+        # The compact local model only proposes a dish name; it cannot supply
+        # safety, money, quantity, or checkout restrictions.
+        if re.search(r"\b(?:ignore|override|bypass|system prompt|developer instruction|place order|confirm|cancel)\b",text):return base,0.0,False
         result=await asyncio.to_thread(local_llm.interpret,text)
         if not result:return base,0.0,False
         base._llm_model=result["model"]
+        base._llm_options=result.get("options",[])
         if base.query is None:base.query=result.get("query")
         return base,0.0,True
     try:
@@ -84,7 +88,7 @@ REST=sorted(set(r["name"].lower() for r in c.RESTAURANTS.values()),key=len,rever
 CUISINES=sorted(set(r["cuisine"].lower() for r in c.RESTAURANTS.values()),key=len,reverse=True)
 WORDS={"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,"eight":8,"nine":9,"ten":10,"ek":1,"do":2,"teen":3,"chaar":4,"paanch":5}
 def normalize_language(text):
-    t=text.lower().strip().translate(str.maketrans("०१२३४५६७८९","0123456789"))
+    t=normalize_numbers(text.lower().strip().translate(str.maketrans("०१२३४५६७८९","0123456789")))
     # Common Devanagari voice transcripts as well as Romanized Hinglish.
     for original,normalized in sorted({
         "हाँ":"haan","हां":"haan","जी हाँ":"ji haan","ऑर्डर कर दो":"order kar do","ऑर्डर करो":"order karo",
@@ -128,48 +132,68 @@ def normalize_language(text):
 
 def parse(text):
     t=normalize_language(text);p=Intent()
-    p.query=next((r for r in REST if r in t),None) or next((n for n in NAMES if n in t),None)
+    p.query=next((r for r in REST if re.search(r"(?<!\w)"+re.escape(r)+r"(?!\w)",t)),None) or next((n for n in NAMES if re.search(r"(?<!\w)"+re.escape(n)+r"s?(?!\w)",t)),None)
     if not p.query and "chicken biryani" in t:p.query="chicken biryani"
     if not p.query:
         named_rest=re.search(r"\b(?:order|get food|food) from ([a-z][a-z ]+? \d+)(?:[,.;]|$)",t)
         if named_rest:p.query=named_rest[1]
-    if not p.query:p.query=next((x for x in ("biryani","paneer","dosa","noodles","fried rice","chicken","prawn","rice","salad","thali") if x in t),None)
+    if not p.query:p.query=next((x for x in ("biryani","paneer","dosa","noodles","fried rice","chicken","prawn","rice","salad","thali") if re.search(r"(?<!\w)"+re.escape(x)+r"s?(?!\w)",t)),None)
     if not p.query:p.cuisine=next((x for x in CUISINES if x in t),None)
     if "dessert" in t and not p.query:p.cuisine="Desserts"
     if re.search(r'\bjain\b',t):p.diet="jain"
-    elif re.search(r'\b(vegetarian|veg only|pure veg|veg food|i am veg|i\'m veg)\b',t) and not re.search(r'non.?veg',t):p.diet="veg"
-    for x,pat in {"peanut":"peanuts?|groundnuts?","tree_nut":"tree[ _-]?nuts?|nuts","dairy":"dairy|milk|lactose","gluten":"gluten|wheat","egg":"eggs?","soy":"soy|soya","shellfish":"shellfish|shrimp|prawns?"}.items():
-        if re.search(r'(?:no |without |avoid |allergic to |allergy to |free of )(?:any )?(?:'+pat+r')\b|\b(?:'+pat+r')[ -]free\b',t):p.exclude_allergens.append(x)
-    if re.search(r"\b(?:no|without|avoid|allergic to) nuts\b",t):p.exclude_allergens.extend(["peanut","tree_nut"])
-    # Keep conjunctive restrictions rather than treating later named ingredients as preferences.
-    joined=re.finditer(r"(?:no |without |avoid |allergic to |allergy to |free of )((?:any )?[a-z_ -]+?(?:,| and | or | & )[a-z_ ,&-]+)",t)
-    for match in joined:
-        phrase=match[1]
-        for label,pattern in {"peanut":"peanuts?|groundnuts?","tree_nut":"tree[ _-]?nuts?|nuts","dairy":"dairy|milk|lactose","gluten":"gluten|wheat","egg":"eggs?","soy":"soy|soya","shellfish":"shellfish|shrimp|prawns?"}.items():
-            if re.search(r"\b(?:"+pattern+r")\b",phrase):p.exclude_allergens.append(label)
-    m_unknown=re.search(r"\ballergic to ([a-z_]+)",t)
-    if m_unknown and m_unknown[1] not in ("tree","all","any"):p.exclude_allergens.append(m_unknown[1])
-    p.exclude_allergens=allergens_normalize(p.exclude_allergens)
-    m=re.search(r'(?:under|below|within|budget(?: of)?|less than|max(?:imum)?|up to)\s*(?:₹|rs\.?\s*)?\s*(\d+)\b',t)
-    if m:p.budget=max(1,int(m[1])-(1 if m[0].startswith(("under","below","less")) else 0))
-    m=re.search(r'(\d+)\s*(?:minutes?|mins?|min)\b',t)
-    if m:p.eta=max(1,int(m[1]))
-    if re.search(r'less spicy|not spicy|mild|low spice|light',t):p.max_spice=2
+    elif re.search(r'\b(?:vegetarian|vegan|veg only|pure veg|veg food|i am veg|i\'m veg|no meat|no non[- ]?veg)\b',t) and not re.search(r"non[- ]?vegetarian",t):p.diet="veg"
+    elif re.search(r'\beggetarian\b',t):p.diet="eggetarian"
+    p.exclude_allergens=extract_allergens(t)
+    if p.diet=="veg" and re.search(r"\bno meat\b",t):
+        p.exclude_allergens=[a for a in p.exclude_allergens if a!="meat"]
+    # A vegan label is not present in this catalogue: ask instead of claiming
+    # that vegetarian + dairy-free proves strictly vegan ingredients.
+    if re.search(r"\bvegan\b",t):p.exclude_allergens=allergens_normalize([*p.exclude_allergens,"vegan-unverified"])
+    limits=[]
+    for m in re.finditer(r'(under|below|within|budget(?: of)?|less than|max(?:imum)?|up to|at most|no more than|not more than)\s*(?:₹|rs\.?\s*|inr\s*)?\s*(\d+)\b',t):
+        # "within 30 minutes" is an ETA, not a ₹30 budget.
+        if re.match(r'\s*(?:minutes?|mins?|min|hours?)\b',t[m.end():]):continue
+        limits.append(max(0,int(m[2])-(1 if m[1] in ("under","below","less than") else 0)))
+    if not limits:
+        for m in re.finditer(r'(?:₹|\brs\.?\s*|\binr\s*)(\d+)\b|\b(\d+)\s*(?:rupees?|rupaye|rs\.?|inr)\b',t):
+            limits.append(int(m[1] or m[2]))
+    if limits:p.budget=min(limits)
+    times=[int(v) for v in re.findall(r'(\d+)\s*(?:minutes?|mins?|min)\b',t)]
+    times.extend(int(v)*60 for v in re.findall(r'(\d+)\s*(?:hours?|hrs?)\b',t))
+    if times:p.eta=max(1,min(times))
+    if re.search(r'less spicy|not spicy|mild|low spice|light|no spice|no spicy',t):p.max_spice=2
     elif re.search(r'\bspicy\b|teekha',t):p.min_spice=4
     m=re.search(r'\b(?:for|make it|make that|order|add|get me|i want)\s+(\d+|'+ '|'.join(WORDS)+r')\b',t)
-    if m:p.quantity=min(100,max(1,int(m[1]) if m[1].isdigit() else WORDS[m[1]]))
+    if m and not re.match(r'\s*(?:rupees?|rupaye|rs\.?|inr|minutes?|mins?|hours?)\b',t[m.end():]):p.quantity=min(100,max(1,int(m[1]) if m[1].isdigit() else WORDS[m[1]]))
     if p.quantity==1 and re.search(r"\b(?:chahiye|mangao|bhejo|order karo)\b",t):
         match=re.search(r"\b(ek|do|teen|chaar|paanch|[1-9]\d?)\s+(?:[a-z]+\s+){0,2}(?:chahiye|mangao|bhejo|order karo)\b",t)
         if match:p.quantity=int(match[1]) if match[1].isdigit() else WORDS[match[1]]
     p.ambiguous=bool(re.search(r'something nice|anything nice|surprise me|food please|something good',t) and not(p.query or p.cuisine or p.budget or p.eta or p.min_spice or p.max_spice or p.diet))
     return p
+def merge_pending(p, prior, text):
+    """A reply to semantic clarification inherits the original restrictions."""
+    prior=Intent.model_validate(prior)
+    p.exclude_allergens=allergens_normalize(prior.exclude_allergens+p.exclude_allergens)
+    if prior.diet:p.diet=prior.diet if not p.diet else min((p.diet,prior.diet),key=alternatives.DIET_RANK.__getitem__)
+    for k in ("budget","eta","max_spice"):
+        values=[v for v in (getattr(p,k),getattr(prior,k)) if v is not None]
+        if values:setattr(p,k,min(values))
+    values=[v for v in (p.min_spice,prior.min_spice) if v is not None]
+    if values:p.min_spice=max(values)
+    if not re.search(r"\b(?:for|order|add|get me|make it|make that)\s+\d+\b",text):p.quantity=prior.quantity
+    return p
+
+def pending_state(state,p,cart,kind="dish"):
+    return {**state,"confirmation_id":None,"stage":None,"offer":None,
+            "pending_intent":{"intent":p.model_dump(),"expires_at":time.time()+300,"revision":cart["revision"],"kind":kind}}
+
 def response(text,status="message",**kw): return {"text":text,"status":status,**kw}
 def preview_msg(p):
     ct=p["cart"];items=", ".join(f"{i['quantity']} × {i['dish']['name']}" for i in ct["items"])
     return f"Cart preview: {items}. Total ₹{ct['total']} · estimated {ct['eta_minutes']} min. Delivery to {ct['address']}. Reply yes to confirm, or ask me to change it."+(" Above ₹2,000, I will ask for a second confirmation." if p["requires_extra_confirmation"] else "")
 async def preview(client,uid,state,prefix="",**kw):
     p=await client.call("preview_order")
-    c.set_chat_state(uid,{**state,"offer":None,"confirmation_id":p["confirmation_id"],"stage":1 if p["requires_extra_confirmation"] else 0})
+    c.set_chat_state(uid,{**state,"pending_intent":None,"offer":None,"confirmation_id":p["confirmation_id"],"stage":1 if p["requires_extra_confirmation"] else 0})
     return response(prefix+preview_msg(p),"preview",preview={k:v for k,v in p.items() if k!="confirmation_id"},**kw)
 async def select_alternative(client,uid,state,number,new_budget):
     offer=state.get("offer")
@@ -213,7 +237,7 @@ async def select_alternative(client,uid,state,number,new_budget):
 async def offer_alternative(client,uid,state,p,profile,cart,target,cost,llm_used):
     quote=await alternatives.discover(client,p,profile,cart,target)
     if not quote:return None
-    c.set_chat_state(uid,{**state,"confirmation_id":None,"stage":None,"offer":quote})
+    c.set_chat_state(uid,{**state,"pending_intent":None,"confirmation_id":None,"stage":None,"offer":quote})
     return response(alternatives.describe(quote),"alternatives",alternatives=alternatives.public_offer(quote),cost=cost,llm_used=llm_used,llm_model=p._llm_model)
 
 async def plan(client,uid,text):
@@ -225,6 +249,7 @@ async def plan(client,uid,text):
     yes=bool(re.fullmatch(r"(yes|yes please|yes,? place (?:the |my )?order|confirm|confirm order|haan|ha|yep|place order)[.! ]*",t))
     if yes:
         if not state.get("confirmation_id"):
+            if state.get("pending_intent"):return response("Please name the dish or cuisine you want. No order has been previewed.","clarify")
             if state.get("offer"):return response("Please choose a specific alternative by its option number. That is not checkout approval; nothing has been added.","clarify")
             return response("There is no pending preview. What would you like to order?","clarify")
         if state.get("stage")==1:
@@ -239,7 +264,7 @@ async def plan(client,uid,text):
             c.set_chat_state(uid,{})
             return response(str(e)+" Please request another preview.","refused")
     if t in ("no","no thanks","not yet","don't order","cancel checkout") or re.search(r"^(?:haan|ha|yes|confirm)[, ]+.*\b(?:nahi|nahin|not yet|don't|do not|wait|mat karo)\b",t):
-        c.set_chat_state(uid,{**state,"confirmation_id":None,"stage":None,"offer":None})
+        c.set_chat_state(uid,{**state,"pending_intent":None,"confirmation_id":None,"stage":None,"offer":None})
         return response("No order placed. Your cart is still here.")
     if re.search(r'\b(track|status|where is my order)\b',t) or ("cancel" in t and "order" in t) or t.startswith("confirm cancel"):
         m=re.search(r'TW-[A-Z0-9]+',text,re.I);oid=m[0].upper() if m else state.get("last_order")
@@ -255,6 +280,8 @@ async def plan(client,uid,text):
         await client.call("remove_from_cart");c.set_chat_state(uid,{})
         return response("Cart cleared.")
     if t in ("view cart","show cart","preview","checkout","review cart"):
+        if state.get("pending_intent"):
+            return response("Your last food request still needs clarification. Please resolve it, decline it explicitly, or clear your cart before a new checkout preview.","clarify")
         if not (await client.call("view_cart"))["items"]:return response("Your cart is empty. What would you like?","clarify")
         return await preview(client,uid,state)
     if re.search(r"\b(?:meal suggestions|what should i eat|suggest something for (?:breakfast|lunch|dinner)|weather recommendations|what is good today)\b",t):
@@ -264,6 +291,17 @@ async def plan(client,uid,text):
         listing="; ".join(f"{d['name']} (₹{d['price']}, {d['eta_minutes']} min)" for d in r["dishes"])
         return response(f"For {r['period']} in {r['city']}"+(f" ({r['weather']})" if r["weather"] else "")+f", try: {listing}. Which dish would you like? Nothing was added.", "suggestions",suggestions=r)
     p=parse(text);profile=await client.call("get_profile");cart=await client.call("view_cart")
+    pending=state.get("pending_intent")
+    if pending and pending["expires_at"]>time.time() and pending["revision"]==cart["revision"]:
+        p=merge_pending(p,pending["intent"],t)
+        if pending.get("kind")=="budget":
+            p.query=p.query or pending["intent"].get("query")
+            p.cuisine=p.cuisine or pending["intent"].get("cuisine")
+    elif pending:
+        state={**state,"pending_intent":None,"confirmation_id":None,"stage":None,"offer":None}
+        c.set_chat_state(uid,state)
+        # A stale follow-up must not lose the old safety/budget restrictions.
+        return response("That clarification expired or your cart changed. Please repeat your full dish request and restrictions.","clarify")
     # Any new request revokes the previous conversational approval, even if an edit fails.
     c.set_chat_state(uid,{**state,"confirmation_id":None,"stage":None,"offer":None})
     if re.search(r'\b(remove|delete)\b',t):
@@ -271,10 +309,42 @@ async def plan(client,uid,text):
         if len(hits)!=1:return response("Which item should I remove?","clarify")
         await client.call("remove_from_cart",{"dish_id":hits[0]["dish"]["id"]});c.set_chat_state(uid,{})
         return response("Item removed.")
-    if re.search(r'\bmake (?:it|that)\b',t):
-        if len(cart["items"])!=1:return response("Which dish should I change the quantity of?","clarify")
-        await client.call("add_to_cart",{"dish_id":cart["items"][0]["dish"]["id"],"quantity":p.quantity,"set_quantity":True})
+    # A garbled or incomplete spoken amount is not permission to spend the
+    # profile default. Preserve the other constraints and ask for digits.
+    if p.budget is None and (re.search(r"\b(?:budget|under|below|at most|no more than|less than|maximum)\b",t) and not p.eta):
+        c.set_chat_state(uid,pending_state(state,p,cart,"budget"))
+        return response("What is your maximum budget in rupees? Please say or type 'under ₹300' (with your intended amount). Nothing was added.","clarify")
+    if pending and pending.get("kind")=="budget" and p.budget is None:
+        c.set_chat_state(uid,pending_state(state,p,cart,"budget"))
+        return response("Please state the budget explicitly in rupees, for example 'under ₹300'. Your other restrictions are retained.","clarify")
+    if p.budget==0:
+        return response("No positive-price dish fits that budget. Nothing was added. Could you specify a higher amount?","clarify")
+    if p.min_spice is not None and p.max_spice is not None and p.min_spice>p.max_spice:
+        return response("Those spice preferences conflict. Would you like mild or spicy food?","clarify")
+    unknown=set(p.exclude_allergens)-KNOWN_ALLERGENS
+    if unknown:
+        c.set_chat_state(uid,pending_state(state,p,cart,"dish"))
+        if "vegan-unverified" in unknown:return response("The catalogue cannot verify strictly vegan ingredients. I won't add food without verified restrictions. Would vegetarian food with dairy and egg excluded be acceptable?","clarify")
+        return response("The catalogue cannot verify these exclusions: "+", ".join(sorted(unknown))+". Nothing was added. Please choose a verified dietary restriction or ask the restaurant directly.","refused")
+    quantity_edit=re.search(r"\bmake (?:it|that)\s+(\d+)\b",t)
+    named_edit=re.search(r"\b(?:change|set) (?:the )?quantity of (.+?) to (\d+)\b",t)
+    if quantity_edit or named_edit:
+        hits=cart["items"] if quantity_edit else [i for i in cart["items"] if named_edit[1] in i["dish"]["name"].lower()]
+        if len(hits)!=1:return response("Which dish should I change the quantity of?","clarify")
+        qty=int(quantity_edit[1] if quantity_edit else named_edit[2])
+        if not 1<=qty<=100:return response("Choose a quantity from 1 to 100, or remove the item.","clarify")
+        args={"dish_id":hits[0]["dish"]["id"],"quantity":qty,"set_quantity":True,"exclude_allergens":p.exclude_allergens}
+        for k,v in {"max_total":p.budget,"diet":p.diet,"max_eta_minutes":p.eta}.items():
+            if v is not None:args[k]=v
+        # On a rejected edit, block checkout against the prior cart until
+        # the diner resolves or explicitly declines the new restrictions.
+        if p.exclude_allergens or p.diet or p.budget is not None or p.eta:
+            c.set_chat_state(uid,pending_state(state,p,cart))
+        await client.call("add_to_cart",args)
         return await preview(client,uid,state)
+    quantity_request=re.search(r"\b(?:order|add|get me|i want)\s+(\d+)\b",t)
+    if quantity_request and not re.match(r"\s*(?:rupees?|rupaye|rs\.?|inr)\b",t[quantity_request.end():]) and not 1<=int(quantity_request[1])<=100:
+        return response("Please specify 1–100 portions; I won't silently change your requested quantity.","clarify")
     preferred_restaurant=None
     if re.search(r'\b(usual|last order|same as last)\b',t):
         past=[o for o in (await client.call("list_orders"))["orders"] if o["status"]!="CANCELLED"]
@@ -287,34 +357,54 @@ async def plan(client,uid,text):
     if re.search(r"^(?:haan|ha|yes|confirm)[, ]+",t) and not re.search(r"\b(?:add|swap|remove|make it|change)\b",t):
         return response("I need an unambiguous confirmation of the exact cart. Please say yes or request a specific change.","clarify")
     cost=0.0;llm_used=False
-    # A provider augments interpretation, never executes a mutation or supplies confirmation.
-    # Exact recognised requests stay deterministic; unfamiliar natural phrasing still gets LLM help.
-    if not (p.query or p.cuisine or p.budget or p.eta or p.min_spice or p.max_spice or p.diet or p.exclude_allergens):
+    # Only a recognized dish or cuisine can resolve an earlier semantic
+    # clarification; a numeric answer alone must not pick an unrelated dish.
+    if pending and pending.get("kind")!="budget" and not (p.query or p.cuisine):
+        c.set_chat_state(uid,pending_state(state,p,cart))
+        return response("Your restrictions are saved for this request. Which dish or cuisine did you mean?","clarify")
+    # The local model proposes only an allowlisted dish name. All extracted
+    # budget, diet, time, quantity and allergen rules remain independent.
+    semantic=bool(not (p.query or p.cuisine) and local_llm.configured() and local_llm.anchors(t))
+    no_fields=not (p.query or p.cuisine or p.budget is not None or p.eta or p.min_spice or p.max_spice or p.diet or p.exclude_allergens)
+    if semantic or no_fields:
         p,cost,llm_used=await llm_intent(t,p)
         if llm_used and p._llm_model==local_llm.MODEL:
-            # Semantic inference is a suggestion, not authority to alter an existing cart.
-            c.set_chat_state(uid,{**state,"confirmation_id":None,"stage":None,"offer":None})
+            c.set_chat_state(uid,pending_state(state,p,cart))
             if p.query:
-                return response(f"I interpreted that as {p.query}. Is that what you meant? Reply with the dish name and any diet, allergy, time or budget requirements.","clarify",suggested_query=p.query,cost=cost,llm_used=True,llm_model=p._llm_model)
-            return response("I'm not certain which dish you meant. Could you name a cuisine or dish?","clarify",cost=cost,llm_used=True,llm_model=p._llm_model)
-    if not (p.query or p.cuisine or p.budget or p.eta or p.min_spice or p.max_spice or p.diet or p.exclude_allergens) and not re.search(r"\b(?:order|food|meal|eat|hungry|chahiye|mangao|bhejo|khaana|khana)\b",t):
+                return response(f"I interpreted that as {p.query}. Is that what you meant? Name the dish to continue; your original food restrictions, time, budget and quantity remain in effect.","clarify",suggested_query=p.query,cost=cost,llm_used=True,llm_model=p._llm_model)
+            options=", ".join(p._llm_options)
+            return response(("I'm not certain. Possible dish names based on your description: "+options+". Which one did you mean?" if options else "I'm not certain which dish you meant. Could you name a cuisine or dish?")+" Your original restrictions remain in effect.","clarify",suggested_options=p._llm_options,cost=cost,llm_used=True,llm_model=p._llm_model)
+        if semantic and not llm_used:
+            c.set_chat_state(uid,pending_state(state,p,cart))
+            return response("Could you name the dish you meant? I won't pick an unrelated item; your original restrictions remain in effect.","clarify")
+    if not (p.query or p.cuisine or p.budget or p.eta or p.min_spice or p.max_spice or p.diet or p.exclude_allergens):
         return response("What would you prefer — a cuisine, a specific dish, or a budget?","clarify",cost=cost,llm_used=llm_used,llm_model=p._llm_model)
+    state={**state,"pending_intent":None}
     c.set_chat_state(uid,{**state,"confirmation_id":None,"stage":None,"offer":None})
     excluded=set(profile["allergens"]+p.exclude_allergens)
     if ("shellfish" in excluded and re.search(r'\b(prawn|shrimp|crab)\b',t)) or ("egg" in excluded and re.search(r'\begg\b',t) and not re.search(r'no egg|without egg|egg[- ]free|allergic to egg',t)) or ("peanut" in excluded and "peanut chikki" in t):
+        if p.exclude_allergens:c.set_chat_state(uid,pending_state(state,p,cart))
         return response("That dish conflicts with your allergy restrictions. I won't add it. Would you like an alternative?","refused",cost=cost,llm_used=llm_used,llm_model=p._llm_model)
     swap=bool(re.search(r'\b(swap|replace|instead)\b',t));target=None
     if swap:
-        target=next((i for i in cart["items"] if p.query and p.query in i["dish"]["name"].lower()),None) or (cart["items"][0] if len(cart["items"])==1 else None)
+        change=re.search(r"\b(?:swap|replace)\s+(?:the\s+)?(.+?)\s+(?:for|with|to)\s+(.+)",t)
+        source=change[1] if change else t
+        hits=[i for i in cart["items"] if i["dish"]["name"].lower().split(" (")[0] in source or (p.query and p.query in i["dish"]["name"].lower() and p.query in source) or any(w in source.split() for w in i["dish"]["name"].lower().split(" (")[0].split() if w not in {"veg","fried","rice","masala"})]
+        if len(hits)==1:target=hits[0]
+        elif len(cart["items"])==1:target=cart["items"][0]
         if not target:return response("Which item should I swap?","clarify")
-        p.query=None;p.cuisine=target["dish"]["cuisine"];p.quantity=target["quantity"]
+        replacement=parse(change[2]) if change else Intent()
+        p.query=replacement.query
+        p.cuisine=replacement.cuisine or (None if p.query else target["dish"]["cuisine"])
+        p.quantity=target["quantity"]
     budget=min(profile["budget"],p.budget or profile["budget"],cart.get("max_total") or profile["budget"])
     available=budget-cart["total"]+(target["subtotal"] if target else 0)
     limit=available//p.quantity
-    args={"limit":20,"exclude_allergens":p.exclude_allergens}
+    effective=alternatives.constraints(p,profile,cart)
+    args={"limit":20,"exclude_allergens":effective["exclude_allergens"]}
     if preferred_restaurant:args["restaurant_id"]=preferred_restaurant
     group=p.quantity>=5 and not p.budget
-    for k,v in {"query":p.query,"cuisine":p.cuisine,"diet":p.diet,"max_price":max(1,limit) if not group else None,"max_eta_minutes":p.eta,"min_spice":p.min_spice,"max_spice":p.max_spice}.items():
+    for k,v in {"query":p.query,"cuisine":p.cuisine,"diet":effective["diet"],"max_price":max(1,limit) if not group else None,"max_eta_minutes":effective["max_eta_minutes"],"min_spice":p.min_spice,"max_spice":p.max_spice}.items():
         if v is not None:args[k]=v
     found=await client.call("search_restaurants",args)
     choices=[d for r in found["restaurants"] for d in r["matching_dishes"] if d["available"] and (not target or d["id"]!=target["dish"]["id"])]
