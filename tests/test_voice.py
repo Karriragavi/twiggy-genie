@@ -61,6 +61,28 @@ class LiveAudio(unittest.TestCase):
         r=self.post("/api/voice/transcribe?language=en-IN",headers={"Content-Type":"audio/wav"},content=wav);r.raise_for_status()
         result=r.json();print("ACTUAL ENGLISH AUDIO TRANSCRIPT:",json.dumps(result,ensure_ascii=False))
         self.assertTrue(result["transcript"].strip());self.assertTrue(result["review_required"]);self.assertEqual(result["engine"],"vosk")
+        self.assertIn("vegetarian spicy food", [c["text"] for c in result["candidates"]])
+        self.assertTrue(result["requires_candidate_choice"])
+        # Same Indian-English synthesized waveform that previously failed. The
+        # alternate acoustic decoder must include the complete spoken request.
+        r=self.post("/api/voice/synthesize",json={"text":"vegetarian spicy food under three hundred no peanuts","language":"en-IN"});r.raise_for_status()
+        r=self.post("/api/voice/transcribe?language=en-IN",headers={"Content-Type":"audio/wav"},content=resample_wav(r.content));r.raise_for_status()
+        guided=r.json(); print("ACTUAL GUIDED CANDIDATES:",json.dumps(guided,ensure_ascii=False))
+        candidate=next(c["text"] for c in guided["candidates"] if c["text"]=="vegetarian spicy food under three hundred no peanuts")
+        self.assertTrue(guided["requires_candidate_choice"])
+        self.assertEqual(self.client.get("/api/cart",headers=self.headers).json()["items"],[])
+        # Simulated explicit candidate review; no auto-submission by ASR.
+        r=self.post("/api/chat",json={"text":candidate});r.raise_for_status();selected=r.json()
+        self.assertEqual(selected["status"],"preview")
+        safe_cart=selected["preview"]["cart"]
+        self.assertLess(safe_cart["total"],300)
+        for line in safe_cart["items"]:
+            self.assertEqual(line["dish"]["veg_type"],"veg");self.assertNotIn("peanut",line["dish"]["allergens"])
+            self.assertGreaterEqual(line["dish"]["spice_level"],4)
+        self.assertEqual(self.client.get("/api/orders",headers=self.headers).json()["orders"],[])
+        self.post("/api/chat",json={"text":"no"}).raise_for_status()
+        self.post("/api/chat",json={"text":"clear cart"}).raise_for_status()
+
         self.assertEqual(self.client.get("/api/cart",headers=self.headers).json()["items"],[])
         self.assertEqual(self.client.get("/api/orders",headers=self.headers).json()["orders"],[])
         # The India-English synthetic voice may be inaccurate; the US English
@@ -105,6 +127,27 @@ class LiveAudio(unittest.TestCase):
             self.assertEqual(line["dish"]["veg_type"],"veg");self.assertNotIn("peanut",line["dish"]["allergens"])
         self.assertEqual(self.client.get("/api/orders",headers=self.headers).json()["orders"],[])
         r=self.post("/api/chat",json={"text":"yes"});self.assertEqual(r.json()["status"],"ordered")
+    def test_semantic_constraints_survive_clarification(self):
+        phrase="I want the steamed white savory cakes served with lentil stew under three hundred no peanuts, vegetarian"
+        r=self.post("/api/chat",json={"text":phrase});r.raise_for_status();p=r.json()
+        print("SEMANTIC WITH CONSTRAINTS:",json.dumps({k:p.get(k) for k in ("llm_used","llm_model","status","suggested_query")}))
+        self.assertEqual(p["status"],"clarify");self.assertTrue(p["llm_used"]);self.assertEqual(p["suggested_query"],"idli sambar")
+        self.assertEqual(self.client.get("/api/cart",headers=self.headers).json()["items"],[])
+        r=self.post("/api/chat",json={"text":"yes"});self.assertEqual(r.json()["status"],"clarify")
+        r=self.post("/api/chat",json={"text":"idli sambar"});r.raise_for_status();cart=r.json()["preview"]["cart"]
+        self.assertLess(cart["total"],300)
+        self.assertEqual(cart["max_total"],299)
+        self.assertIn("peanut",cart["excluded_allergens"])
+        self.assertEqual(self.client.get("/api/orders",headers=self.headers).json()["orders"],[])
+        self.post("/api/chat",json={"text":"no"}).raise_for_status()
+    def test_expanded_real_semantic_interpretation(self):
+        examples=[("soft sweet fried milk dumplings soaked in syrup","gulab jamun"),("stuffed flatbread with potato cooked on griddle","aloo paratha"),("slow cooked black lentils creamy kidney beans","dal makhani")]
+        for phrase,expected in examples:
+            self.post("/api/chat/reset").raise_for_status()
+            r=self.post("/api/chat",json={"text":phrase});r.raise_for_status();p=r.json()
+            print("EXPANDED REAL INFERENCE",expected,p.get("suggested_query"),p.get("suggested_options"),p.get("llm_used"))
+            self.assertEqual(p["status"],"clarify");self.assertTrue(p["llm_used"]);self.assertEqual(p["suggested_query"],expected)
+            self.assertEqual(self.client.get("/api/cart",headers=self.headers).json()["items"],[])
     def test_auth_and_invalid_audio(self):
         r=self.client.post("/api/voice/transcribe",headers={"Content-Type":"audio/wav"},content=b"bad");self.assertEqual(r.status_code,401)
         r=self.post("/api/voice/transcribe",headers={"Content-Type":"audio/wav"},content=b"bad");self.assertEqual(r.status_code,422)
