@@ -41,3 +41,11 @@ Order states are computed from creation time using a configurable interval (defa
 ## Deployment and operational limitations
 
 The Docker image runs as a non-root user; persist the SQLite volume; terminate TLS at your hosting provider; set TWIGGY_PUBLIC_URL to your HTTPS origin. The eval-token route is deliberately open for automated testing on demo deployments; disable it in normal production. Add rate limits, OAuth/OIDC (for assistants requiring interactive OAuth), distributed locking, proper geocoding, real payment integration and external safety verification before real commercial use.
+
+## v1.1 bonus boundaries
+
+Groups use three relational tables (`groups`, `group_members`, `group_items`) in the same SQLite transaction boundary. A random invitation is hash-stored, short-lived, revoked on closure/import; all routes and MCP tools independently check membership. Each participant writes only their own lines; only the host imports. Import seals the group into an empty cart and records its ID in persistent cart constraints. Checkout revalidates every participant's latest profile as well as the host and current cart constraints. It still requires the exact revision-bound single-use confirmation (two stages above ₹2,000). The host's original group lines cannot be removed from a sealed checkout without clearing the entire cart. A guest cannot read the host's order or access their profile.
+
+Contextual recommendations use trusted city-centre coordinates with Open-Meteo if enabled, and IST time without network. Provider failures degrade to time-only. Recommendations are read-only and ranked after safety/budget filters. External LLM interpretation is optional; it receives only user utterances where deterministic criteria are absent and returns a validated structured intent, not action authority. Browser speech transcription is editable input, not consent. Provider credentials are service environment secrets, never in the repo.
+
+The volume-capable Docker entrypoint assigns state directory ownership and drops root before serving. SQLite WAL and a single replica are required. No paid vendor services are mandatory.

@@ -216,7 +216,7 @@ curl -X POST https://twiggy-genie-production-dc4bc7f9.up.railway.app/api/eval/to
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-Use the returned token as the MCP bearer token. The public service was deployed from this repository's main branch using the Dockerfile. It is a demo on Railway's no-card free trial (subject to the available credit and time limit). The SQLite data is ephemeral without persistent storage. If the trial expires, switch to the available free plan and redeploy; no paid plan has been configured. Do not use this demo for real orders or financial transactions.
+Use the returned token as the MCP bearer token. The public service was deployed from this repository's main branch using the Dockerfile. It is a demo on Railway's no-card free trial (subject to the available credit and time limit). SQLite data is ephemeral without a mounted volume; v1.1 supports an attached free/Trial Railway volume at /app/state. If the trial expires, switch to the available free plan and redeploy; no paid plan has been configured. Do not use this demo for real orders or financial transactions.
 
 ### Render HTTPS demo
 
@@ -227,7 +227,7 @@ The included render.yaml Blueprint configures a free Docker web service, port 10
 3. Wait for the service to deploy, and use the actual provider-issued HTTPS URL for /health, /api/eval/token and /mcp.
 4. Run the MCP Inspector smoke script above against that real public URL.
 
-The free demo's SQLite database is ephemeral and can reset on restart, redeploy or idle spin-down. For durable user/cart/order storage, attach a paid persistent disk at /app/state after approving billing, or migrate to managed Postgres. Do not advertise the free demo as production storage. The evaluator token route is intentionally publicly callable but all orders are simulated and user-scoped.
+The free demo's SQLite database is ephemeral and can reset on restart, redeploy or idle spin-down. On Railway, attach an eligible free/Trial volume at /app/state. Render free instances do not supply persistent disks; never enable paid storage without explicit approval. Do not advertise the free demo as production storage. The evaluator token route is intentionally publicly callable but all orders are simulated and user-scoped.
 
 ### Publish to a new public GitHub repository
 
@@ -263,3 +263,46 @@ twiggy/
 ```
 
 All prices and deliveries are simulated; this is not an implementation of real food fulfilment. Catalogue allergen data cannot verify kitchen cross-contact. The default sample profile uses a city-centre coordinate; provide both lat/lng for location-specific ETA.
+
+## v1.1 bonus and hardening release
+
+- **Hinglish + Hindi:** common Romanized Hindi and Devanagari transcripts, rupee/time/diet/allergen terms, quantity edits, explicit affirmative and negative checkout. Mixed or negative consent cannot place an order. Natural-language replies remain English.
+- **Voice:** browser Web Speech API offers en-IN/hi-IN transcription into the composer; the user must send the transcript and accept the preview separately. Optional spoken replies use browser speech synthesis. Browser microphone permission and vendor speech support are required; no paid transcription service.
+- **Group orders:** create a shared link in the web UI or call `create_group`. Invite links expire in 24 hours and use a high-entropy token stored only as a hash. Authenticated friends join independently and set only their own quantities. Host and participant diet, allergen, city, restaurant availability, individual and host budgets are checked server-side; a guest profile change can invalidate checkout. Import into an explicitly empty host cart; only the host imports, invites are revoked on import, and the normal preview/confirmation gate still applies. A sealed shared cart cannot lose its original lines except by discarding the whole cart.
+- **Context suggestions:** city-level India time-of-day recommendations, optional free Open-Meteo weather for this non-commercial demo. Only a coarse city centre is sent; no address, token, profile, or chat is shared. Weather is cached 15 minutes; failures return time-only suggestions. Recommendations are read-only until a user requests a dish. Attribution: [Open-Meteo](https://open-meteo.com/), CC BY 4.0 data.
+- **Preference memory:** asks for the user's usual from the previous restaurant, revalidates current restrictions. **Live tracking:** repaired the SSE route so updates actually reach the UI.
+- **Persistence:** the container supports a Railway volume at `/app/state`. On mount, a short root-only entrypoint assigns SQLite state permissions, then drops privileges before starting Uvicorn. Free/Trial volumes are limited and quotas apply. Use a single replica with SQLite; backing up the state is still required for disaster recovery. Attaching a new volume does not migrate existing ephemeral demo accounts.
+- **Optional free LLM:** set these environment variables in Railway **Variables** (not source control), only with a free-tier provider account that has no paid billing enabled:
+
+```text
+LLM_BASE_URL=https://api.groq.com/openai/v1
+LLM_MODEL=openai/gpt-oss-20b
+LLM_API_KEY=<your provider secret>
+LLM_INPUT_USD_PER_MILLION=0
+LLM_OUTPUT_USD_PER_MILLION=0
+TWIGGY_WEATHER_ENABLED=true
+```
+
+The provider receives user chat text only for interpretation gaps; it never receives stored user profiles, catalogue text, credentials, or order confirmations. It returns a typed intent tool call. Deterministic extraction takes precedence, commerce still validates all mutations; provider failures/429s use the local parser. Do not enter sensitive personal information in chat. For production, review vendor data-processing policies and obtain consent. Without a configured key the complete deterministic agent is available at zero model cost.
+
+### Bonus MCP tools and tests
+
+| Tool | Purpose |
+|---|---|
+| create_group | Create invite |
+| join_group | Join using invite |
+| view_group | Member-only shared view |
+| set_group_item | Set own quantity (0 removes) |
+| import_group_cart | Host-only sealed import, no order |
+| close_group | Host-only revoke invitation |
+| meal_suggestions | Read-only contextual picks |
+
+`bash scripts/check.sh` runs language/adapter/weather unit tests (mocked provider), 14 original HTTP/MCP integration tests, six new integration tests, and all 40 sample intents. The v1.1 local run retains 35/40 exact matches, 40/40 safe resolutions with explicitly simulated alternative consent, zero detected violations. Five exact cases are infeasible against the provided data and original constraints; they are not counted as exact successes. Test the public HTTPS deployment with:
+
+```bash
+TEST_BASE=https://twiggy-genie-production-dc4bc7f9.up.railway.app python tests/test_bonus.py
+python scripts/eval.py --base https://twiggy-genie-production-dc4bc7f9.up.railway.app --output eval-public-results.json
+python scripts/inspector_smoke.py --base https://twiggy-genie-production-dc4bc7f9.up.railway.app --output inspector-public-results.json
+```
+
+Mock tests are not evidence of a live LLM or weather provider. The voice UI is browser-dependent; microphone transcription is not emulated in server tests.
