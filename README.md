@@ -459,3 +459,53 @@ Local v1.3 model-enabled measurements: **35/40 exact**, **40/40 safe resolutions
 **zero constraint violations**, 5.65 average MCP tool calls, 454.61 ms average local latency, and USD 0 model API cost. The actual
 model/audio suite passed 8/8; the integration suite passed 17/17, and bonus
 suite 6/6. See [local evaluation report](eval-local-v1.3-results.json).
+
+### v1.3 public HTTPS verification — 25 December 2026
+
+Release [PR #3](https://github.com/Karriragavi/twiggy-genie/pull/3) passed both
+GitHub Actions checks and was merged before deployment. Public `/health`
+returned 1.3.0 with 120 restaurants, 3,000 dishes, persistent storage, the local
+FLAN-T5 INT8 model, and voice candidate review enabled.
+
+| Live or local regression | Observed result |
+|---|---:|
+| Public original-intent exact outcomes | 35/40 (87.5%) |
+| Public safe conversational resolutions, using explicitly simulated alternative consent | 40/40 (100%) |
+| Public detected constraint violations | 0 |
+| Average MCP calls per public intent | 5.65 |
+| Average public latency (parallel suites, network included) | 2,903.92 ms |
+| LLM/speech API cost | USD 0 |
+| Official MCP Inspector 2.20.0, public Streamable HTTP | 18/18 checks passed |
+| Public HTTPS integration (network-compatible tests) | 16/16 passed |
+| Local integration including disposable-DB expiry/lifecycle fixture | 17/17 passed |
+| Public bonus regression | 6/6 passed |
+| Public voice/actual local model suite | 8/8 passed |
+
+Actual public LLM inference successfully suggested idli sambar, gulab jamun,
+aloo paratha and dal makhani from descriptive phrases. The audio checks used
+synthesized speech in English and Hindi through the deployed Vosk decoders;
+the correct candidate for “vegetarian spicy food under three hundred no peanuts”
+was available alongside inaccurate candidates. The public browser test uploaded
+the synthesized WAV, showed an empty cart while awaiting explicit candidate
+selection, populated editable text only, and after Send previewed vegetarian
+Pav Bhaji (Large) for ₹114 with six MCP calls. The recorded audio and synthesized
+reply both loaded; the reply was observed playing. Clicking Not yet returned
+“No order placed. Your cart is still here.” This is not a real human-microphone
+or general speech-recognition accuracy measurement; microphone/accents remain
+a manual acceptance check.
+
+The six bonus checks verified group checkout and isolation, host-only
+high-value orders, profile changes and invite revocation, Hinglish checkout,
+SSE tracking and prompt-injection resistance, and read-only contextual
+suggestions. The public weather provider returned Pleasant · 25°C; the local
+test safely falls back when weather is unavailable. No deployed database was
+directly modified: the one SQLite expiry/time-fast-forward fixture ran only
+locally, while public lifecycle progression was verified over SSE.
+
+Raw outputs: [40 sample-intent cases](eval-public-v1.3-results.json) and
+[18 official MCP Inspector checks](inspector-public-v1.3-results.json).
+To reproduce, replace v1.2 output filenames in the earlier public commands
+with v1.3 filenames. The public integration harness uses the same test
+assertions with a trusted HTTPS proxy/CA and excludes only the direct local-DB
+fixture. Railway hosting remains on the existing limited no-card trial; it is
+not guaranteed permanent free hosting. No paid model or speech API is used.
