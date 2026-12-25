@@ -169,3 +169,32 @@ class AddArgs(BaseModel):
 
 class ChatRequest(BaseModel):
     text: str = Field(min_length=1, max_length=1500)
+
+class GroupCreate(BaseModel):
+    name: str = Field(default="Group meal",min_length=1,max_length=80)
+
+class GroupJoin(BaseModel):
+    invite: str = Field(min_length=20,max_length=100)
+
+class GroupAdd(BaseModel):
+    dish_id: str
+    quantity: int = Field(ge=0,le=100)
+
+class GroupLine(BaseModel):
+    participant: str
+    mine: bool
+    dish: Dish
+    quantity: int
+    subtotal: int
+
+class GroupView(BaseModel):
+    id: str
+    name: str
+    owner: bool
+    status: Literal["OPEN","IMPORTED","ORDERED","CLOSED"]
+    member_count: int
+    expires_at: float
+    total: int
+    items: list[GroupLine]
+    invite: str | None = None
+    note: str = "Each participant's diet and allergens and the host's constraints are rechecked at checkout. Only the host can check out."

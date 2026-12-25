@@ -72,3 +72,33 @@ def cancel_order(order_id:str)->Order:
 def list_orders()->OrderList:
     """List authenticated user's most recent orders."""
     return invoke(c.orders)
+
+from . import groups,contextual
+@mcp.tool(annotations=WRITE)
+def create_group(name:Annotated[str,Field(min_length=1,max_length=80)]="Group meal")->GroupView:
+    """Create a shared group cart. Return a one-time-visible invitation secret for the host to share with friends. No order is placed."""
+    return invoke(groups.create,name)
+@mcp.tool(annotations=WRITE)
+def join_group(invite:str)->GroupView:
+    """Join an open group using its invitation secret. Each participant retains their own profile restrictions."""
+    return invoke(groups.join,invite)
+@mcp.tool(annotations=READ)
+def view_group(group_id:str)->GroupView:
+    """View the shared group only if you are a member."""
+    return invoke(groups.view,group_id)
+@mcp.tool(annotations=WRITE)
+def set_group_item(group_id:str,dish_id:str,quantity:Annotated[int,Field(ge=0,le=100)])->GroupView:
+    """Set your own line quantity, zero removes it. Validate both participant and host constraints and budgets."""
+    return invoke(groups.add,group_id,dish_id,quantity)
+@mcp.tool(annotations=WRITE)
+def import_group_cart(group_id:str)->Cart:
+    """Host only: seal group and import into an empty personal cart. Must separately preview and explicitly confirm before ordering."""
+    return invoke(groups.merge,group_id)
+@mcp.tool(annotations=WRITE)
+def close_group(group_id:str)->GroupView:
+    """Host only: close an open group and revoke the invitation."""
+    return invoke(groups.close,group_id)
+@mcp.tool(annotations=READ)
+def meal_suggestions()->contextual.Suggestions:
+    """Suggest safe food based on India time and, when available, city-level weather. No cart changes."""
+    return invoke(contextual.suggest)

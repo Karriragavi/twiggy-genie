@@ -32,6 +32,7 @@ def db(write=False):
     finally: conn.close()
 
 def init():
+    Path(DB).parent.mkdir(parents=True,exist_ok=True)
     with sqlite3.connect(DB) as c:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript("""
@@ -40,6 +41,9 @@ def init():
         CREATE TABLE IF NOT EXISTS carts (user_id TEXT NOT NULL REFERENCES users(id), dish_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0), PRIMARY KEY(user_id,dish_id));
         CREATE TABLE IF NOT EXISTS confirmations (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), revision INTEGER NOT NULL, digest TEXT NOT NULL, expires REAL NOT NULL, stage INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), payload TEXT NOT NULL, created REAL NOT NULL, status TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS groups (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL, invite_hash TEXT UNIQUE, expires REAL NOT NULL, status TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS group_members (group_id TEXT NOT NULL REFERENCES groups(id), user_id TEXT NOT NULL REFERENCES users(id), PRIMARY KEY(group_id,user_id));
+        CREATE TABLE IF NOT EXISTS group_items (group_id TEXT NOT NULL, user_id TEXT NOT NULL, dish_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 100), PRIMARY KEY(group_id,user_id,dish_id), FOREIGN KEY(group_id,user_id) REFERENCES group_members(group_id,user_id));
         CREATE TABLE IF NOT EXISTS chat_state (user_id TEXT PRIMARY KEY REFERENCES users(id), state TEXT NOT NULL);
         """)
 
@@ -173,6 +177,9 @@ def view(uid):
     with db() as c: return cart(c,uid)
 
 def validate_cart(c,uid,items,rules):
+    if items and rules.get("group_id"):
+        from .groups import validate_import
+        validate_import(c,uid,rules["group_id"],items)
     p=profile(c,uid)
     total=0
     for dish_id,qty in items.items():
@@ -258,6 +265,8 @@ def place(uid,confirmation_id):
         oid="TW-"+secrets.token_hex(6).upper()
         order=Order(id=oid,status="PLACED",items=ct.items,total=ct.total,address=ct.address,eta_minutes=ct.eta_minutes,created_at=time.time(),status_history=["PLACED"])
         c.execute("INSERT INTO orders VALUES(?,?,?,?,?)",(oid,uid,order.model_dump_json(),order.created_at,"PLACED"))
+        group_id=json.loads(user(c,uid)["constraints"]).get("group_id")
+        if group_id:c.execute("UPDATE groups SET status='ORDERED' WHERE id=? AND owner_id=?",(group_id,uid))
         c.execute("DELETE FROM carts WHERE user_id=?",(uid,))
         c.execute("UPDATE users SET revision=revision+1,constraints='{}' WHERE id=?",(uid,))
         return order

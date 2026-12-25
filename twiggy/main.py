@@ -5,7 +5,7 @@ from fastapi import FastAPI,Depends,HTTPException
 from fastapi.responses import JSONResponse,FileResponse,StreamingResponse
 from fastapi.security import HTTPBearer,HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
-from . import commerce as c,agent
+from . import commerce as c,agent,groups,contextual
 from .models import *
 from .mcp_server import mcp
 mcp_app=mcp.streamable_http_app()
@@ -13,7 +13,7 @@ mcp_app=mcp.streamable_http_app()
 async def lifespan(app):
     c.init()
     async with mcp.session_manager.run():yield
-app=FastAPI(title="Twiggy Commerce & Genie",version="1.0.0",lifespan=lifespan)
+app=FastAPI(title="Twiggy Commerce & Genie",version="1.1.0",lifespan=lifespan)
 bearer=HTTPBearer(auto_error=False)
 def auth(credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
     token=credentials.credentials if credentials else "";a=c.authenticate(token)
@@ -22,7 +22,7 @@ def auth(credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
 @app.exception_handler(c.DomainError)
 async def err(req,e):return JSONResponse({"detail":str(e)},status_code=e.status)
 @app.get("/health")
-def health():return {"status":"ok","restaurants":len(c.RESTAURANTS),"dishes":len(c.DISHES)}
+def health():return {"status":"ok","restaurants":len(c.RESTAURANTS),"dishes":len(c.DISHES),"version":"1.1.0","persistent_volume":bool(os.getenv("RAILWAY_VOLUME_MOUNT_PATH")),"llm_configured":bool(os.getenv("LLM_API_KEY") and os.getenv("LLM_MODEL") and os.getenv("LLM_BASE_URL"))}
 @app.post("/api/eval/token")
 def eval_token(p:Profile):
     if os.getenv("TWIGGY_EVAL_ENABLED","true").lower()!="true":raise HTTPException(404)
@@ -57,8 +57,6 @@ def preview(p:PreviewArgs,a=Depends(auth)):return c.preview(a[0],p.confirmation_
 def place(p:PlaceArgs,a=Depends(auth)):return c.place(a[0],p.confirmation_id)
 @app.get("/api/orders",response_model=OrderList)
 def orders(a=Depends(auth)):return c.orders(a[0])
-@app.get("/api/orders/{order_id}",response_model=Order)
-def track(order_id:str,a=Depends(auth)):return c.track(a[0],order_id)
 @app.post("/api/orders/{order_id}/cancel",response_model=Order)
 def cancel(order_id:str,a=Depends(auth)):return c.cancel(a[0],order_id)
 locks={}
@@ -104,6 +102,22 @@ async def live(a=Depends(auth)):
             else:yield ": heartbeat\n\n"
             await asyncio.sleep(2)
     return StreamingResponse(stream(),media_type="text/event-stream",headers={"Cache-Control":"no-cache","X-Accel-Buffering":"no"})
+@app.get("/api/orders/{order_id}",response_model=Order)
+def track(order_id:str,a=Depends(auth)):return c.track(a[0],order_id)
+@app.post("/api/groups",response_model=GroupView)
+def group_create(p:GroupCreate,a=Depends(auth)):return groups.create(a[0],p.name)
+@app.post("/api/groups/join",response_model=GroupView)
+def group_join(p:GroupJoin,a=Depends(auth)):return groups.join(a[0],p.invite)
+@app.get("/api/groups/{gid}",response_model=GroupView)
+def group_view(gid:str,a=Depends(auth)):return groups.view(a[0],gid)
+@app.post("/api/groups/{gid}/items",response_model=GroupView)
+def group_add(gid:str,p:GroupAdd,a=Depends(auth)):return groups.add(a[0],gid,p.dish_id,p.quantity)
+@app.post("/api/groups/{gid}/merge",response_model=Cart)
+def group_merge(gid:str,a=Depends(auth)):return groups.merge(a[0],gid)
+@app.post("/api/groups/{gid}/close",response_model=GroupView)
+def group_close(gid:str,a=Depends(auth)):return groups.close(a[0],gid)
+@app.get("/api/suggestions",response_model=contextual.Suggestions)
+def suggestions(a=Depends(auth)):return contextual.suggest(a[0])
 web=Path(__file__).resolve().parents[1]/"web"
 @app.get("/")
 def index():return FileResponse(web/"index.html")

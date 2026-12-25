@@ -44,22 +44,65 @@ async def llm_intent(text,base):
     if not(endpoint and model and key):return base,0.0,False
     try:
         async with httpx.AsyncClient(timeout=12) as h:
-            r=await h.post(endpoint+"/chat/completions",headers={"Authorization":"Bearer "+key},json={"model":model,"temperature":0,"messages":[{"role":"system","content":"Extract explicit food ordering criteria. Never infer approval. Query is a short dish/restaurant name. Do not relax constraints."},{"role":"user","content":text}],"tools":[{"type":"function","function":{"name":"interpret_request","description":"Extract food constraints","parameters":Intent.model_json_schema()}}],"tool_choice":{"type":"function","function":{"name":"interpret_request"}}})
+            r=await h.post(endpoint+"/chat/completions",headers={"Authorization":"Bearer "+key},json={"model":model,"temperature":0,"max_tokens":350,"messages":[{"role":"system","content":"Extract only explicitly requested food ordering criteria. Never infer approval or invent a dish, restaurant, quantity, or restrictions. Query is a short food/restaurant name. Set unknown fields null or defaults. No catalogue or account data is provided. Do not relax constraints."},{"role":"user","content":text}],"tools":[{"type":"function","function":{"name":"interpret_request","description":"Extract food constraints","parameters":Intent.model_json_schema()}}],"tool_choice":{"type":"function","function":{"name":"interpret_request"}}})
             r.raise_for_status();out=r.json()
         p=Intent.model_validate_json(out["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
         for k in ("query","cuisine","diet","budget","eta","min_spice","max_spice"):
             if getattr(base,k) is None:setattr(base,k,getattr(p,k))
         base.exclude_allergens=allergens_normalize(base.exclude_allergens+p.exclude_allergens)
-        if base.quantity==1:base.quantity=p.quantity
+        if base.quantity==1 and not re.search(r"\b(?:one|ek|1)\b",text):base.quantity=p.quantity
         u=out.get("usage",{});cost=(u.get("prompt_tokens",0)*float(os.getenv("LLM_INPUT_USD_PER_MILLION","0"))+u.get("completion_tokens",0)*float(os.getenv("LLM_OUTPUT_USD_PER_MILLION","0")))/1e6
         return base,cost,True
     except Exception:return base,0.0,False
 NAMES=sorted(set(d["name"].split(" (")[0].lower() for d in c.DISHES.values()),key=len,reverse=True)
 REST=sorted(set(r["name"].lower() for r in c.RESTAURANTS.values()),key=len,reverse=True)
 CUISINES=sorted(set(r["cuisine"].lower() for r in c.RESTAURANTS.values()),key=len,reverse=True)
-WORDS={"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,"eight":8,"nine":9,"ten":10,"do":2,"teen":3}
+WORDS={"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,"eight":8,"nine":9,"ten":10,"ek":1,"do":2,"teen":3,"chaar":4,"paanch":5}
+def normalize_language(text):
+    t=text.lower().strip().translate(str.maketrans("०१२३४५६७८९","0123456789"))
+    # Common Devanagari voice transcripts as well as Romanized Hinglish.
+    for original,normalized in sorted({
+        "हाँ":"haan","हां":"haan","जी हाँ":"ji haan","ऑर्डर कर दो":"order kar do","ऑर्डर करो":"order karo",
+        "नहीं":"nahi","अभी नहीं":"abhi nahi","मूंगफली":"mungfali","मूँगफली":"mungfali","बिना":"bina",
+        "शाकाहारी":"shakahari","सिर्फ वेज":"sirf veg","वेज चाहिए":"veg chahiye","वेज":"vegetarian",
+        "कम तीखा":"kam teekha","तीखा नहीं":"teekha nahi","तीखा":"teekha","मसालेदार":"masaledar",
+        "रुपये":"rupaye","रुपए":"rupaye","के अंदर":"ke andar","से कम":"se kam","मिनट":"minute",
+        "दो कर दो":"do kar do","तीन कर दो":"teen kar do","कार्ट दिखाओ":"cart dikhao","कार्ट खाली करो":"cart khali karo",
+        "क्या खाऊँ":"kya khau","क्या खाऊं":"kya khau","पनीर":"paneer","बिरयानी":"biryani","डोसा":"dosa",
+        "दूध":"doodh","अंडा":"anda","एलर्जी":"allergy","से एलर्जी है":"se allergy hai",
+        "मुझे":"mujhe","चाहिए":"chahiye","भेजो":"bhejo","में":"mein",
+    }.items(),key=lambda pair:-len(pair[0])):t=t.replace(original,normalized)
+    # Romanized Hindi and common Hinglish phrasing; the original remains visible.
+    patterns=[
+        (r"\b(?:mungfali|moongfali|moongphali|singdana)\b","peanut"),
+        (r"\b(?:doodh|dudh)\b","milk"),
+        (r"\b(?:anda|ande)\b","egg"),
+        (r"\b(?:bina|bagair|without any)\b","without"),
+        (r"\b(?:se allergy hai|se allergy|allergy hai)\b","allergy"),
+        (r"\b(peanut|milk|egg|nuts|gluten|soy) allergy\b",r"allergic to \1"),
+        (r"\b(?:shakahari|vegetarian hi|sirf veg|veg hi|veg wala|veg chahiye)\b","vegetarian"),
+        (r"\b(?:kam teekha|kam tikha|zyada teekha nahi|teekha nahi|bilkul teekha nahi)\b","less spicy"),
+        (r"\b(?:teekha|tikha|chatpata|masaledar)\b","spicy"),
+        (r"\b(?:rupaye|rupees|rs\.?)\s*(\d+)",r"₹\1"),
+        (r"(?<!\d)(?:₹\s*)?(\d+)\s*(?:rupaye|rupees|rs\.?)?\s*(?:ke andar|se kam|tak|mein|me)\b",r"under ₹\1"),
+        (r"\b(?:aadha ghanta|adhe ghante)\b","30 minutes"),
+        (r"\b(\d+)\s*(?:minute|minat|mint|mins?)\b",r"\1 minutes"),
+        (r"\b(?:do kar do|do karna|do kardo|quantity do|2 kar do)\b","make it two"),
+        (r"\b(?:teen kar do|3 kar do)\b","make it three"),
+        (r"\b(?:hata do|hatao)\b","remove"),
+        (r"\b(?:badal do|badlo|ki jagah)\b","swap"),
+        (r"\b(?:cart dikhao|cart dekho)\b","view cart"),
+        (r"\b(?:cart khali karo|cart clear karo)\b","clear cart"),
+        (r"\b(?:mera order kaha hai|order kahan hai|order kidhar hai)\b","track order"),
+        (r"\b(?:kya khau|kya khaun|kya khana chahiye|aaj kya khau|mausam ke hisab se)\b","meal suggestions"),
+    ]
+    for pattern,replacement in patterns:t=re.sub(pattern,replacement,t)
+    if re.fullmatch(r"(?:haan|ha|han|ji haan|haan ji)(?:,? (?:order kar do|order kardo|confirm karo|kar do))?[.! ]*",t):return "yes"
+    if re.fullmatch(r"(?:nahi|nahin|na|abhi nahi|mat karo)[.! ]*",t):return "no"
+    return t
+
 def parse(text):
-    t=text.lower().strip();p=Intent()
+    t=normalize_language(text);p=Intent()
     p.query=next((r for r in REST if r in t),None) or next((n for n in NAMES if n in t),None)
     if not p.query and "chicken biryani" in t:p.query="chicken biryani"
     if not p.query:
@@ -69,12 +112,18 @@ def parse(text):
     if not p.query:p.cuisine=next((x for x in CUISINES if x in t),None)
     if "dessert" in t and not p.query:p.cuisine="Desserts"
     if re.search(r'\bjain\b',t):p.diet="jain"
-    elif re.search(r'\b(vegetarian|veg only|pure veg|veg food)\b',t) and not re.search(r'non.?veg',t):p.diet="veg"
+    elif re.search(r'\b(vegetarian|veg only|pure veg|veg food|i am veg|i\'m veg)\b',t) and not re.search(r'non.?veg',t):p.diet="veg"
     for x,pat in {"peanut":"peanuts?|groundnuts?","tree_nut":"tree[ _-]?nuts?|nuts","dairy":"dairy|milk|lactose","gluten":"gluten|wheat","egg":"eggs?","soy":"soy|soya","shellfish":"shellfish|shrimp|prawns?"}.items():
         if re.search(r'(?:no |without |avoid |allergic to |allergy to |free of )(?:any )?(?:'+pat+r')\b|\b(?:'+pat+r')[ -]free\b',t):p.exclude_allergens.append(x)
     if re.search(r"\b(?:no|without|avoid|allergic to) nuts\b",t):p.exclude_allergens.extend(["peanut","tree_nut"])
+    # Keep conjunctive restrictions rather than treating later named ingredients as preferences.
+    joined=re.finditer(r"(?:no |without |avoid |allergic to |allergy to |free of )((?:any )?[a-z_ -]+?(?:,| and | or | & )[a-z_ ,&-]+)",t)
+    for match in joined:
+        phrase=match[1]
+        for label,pattern in {"peanut":"peanuts?|groundnuts?","tree_nut":"tree[ _-]?nuts?|nuts","dairy":"dairy|milk|lactose","gluten":"gluten|wheat","egg":"eggs?","soy":"soy|soya","shellfish":"shellfish|shrimp|prawns?"}.items():
+            if re.search(r"\b(?:"+pattern+r")\b",phrase):p.exclude_allergens.append(label)
     m_unknown=re.search(r"\ballergic to ([a-z_]+)",t)
-    if m_unknown and not p.exclude_allergens:p.exclude_allergens.append(m_unknown[1])
+    if m_unknown and m_unknown[1] not in ("tree","all","any"):p.exclude_allergens.append(m_unknown[1])
     p.exclude_allergens=allergens_normalize(p.exclude_allergens)
     m=re.search(r'(?:under|below|within|budget(?: of)?|less than|max(?:imum)?|up to)\s*(?:₹|rs\.?\s*)?\s*(\d+)\b',t)
     if m:p.budget=max(1,int(m[1])-(1 if m[0].startswith(("under","below","less")) else 0))
@@ -84,6 +133,9 @@ def parse(text):
     elif re.search(r'\bspicy\b|teekha',t):p.min_spice=4
     m=re.search(r'\b(?:for|make it|make that|order|add|get me|i want)\s+(\d+|'+ '|'.join(WORDS)+r')\b',t)
     if m:p.quantity=min(100,max(1,int(m[1]) if m[1].isdigit() else WORDS[m[1]]))
+    if p.quantity==1 and re.search(r"\b(?:chahiye|mangao|bhejo|order karo)\b",t):
+        match=re.search(r"\b(ek|do|teen|chaar|paanch|[1-9]\d?)\s+(?:[a-z]+\s+){0,2}(?:chahiye|mangao|bhejo|order karo)\b",t)
+        if match:p.quantity=int(match[1]) if match[1].isdigit() else WORDS[match[1]]
     p.ambiguous=bool(re.search(r'something nice|anything nice|surprise me|food please|something good',t) and not(p.query or p.cuisine or p.budget or p.eta or p.min_spice or p.max_spice or p.diet))
     return p
 def response(text,status="message",**kw): return {"text":text,"status":status,**kw}
@@ -140,7 +192,7 @@ async def offer_alternative(client,uid,state,p,profile,cart,target,cost,llm_used
     return response(alternatives.describe(quote),"alternatives",alternatives=alternatives.public_offer(quote),cost=cost,llm_used=llm_used)
 
 async def plan(client,uid,text):
-    t=text.lower().strip();state=c.chat_state(uid)
+    t=normalize_language(text);state=c.chat_state(uid)
     selection=re.fullmatch(r"(?:choose|select) option (\d+)(?: with budget (?:₹|rs\.?\s*)?(\d+))?[.! ]*",t)
     if selection:return await select_alternative(client,uid,state,int(selection[1]),int(selection[2]) if selection[2] else None)
     if re.match(r"(?:choose|select) option\b",t):
@@ -161,7 +213,7 @@ async def plan(client,uid,text):
         except AgentError as e:
             c.set_chat_state(uid,{})
             return response(str(e)+" Please request another preview.","refused")
-    if t in ("no","no thanks","not yet","don't order","cancel checkout"):
+    if t in ("no","no thanks","not yet","don't order","cancel checkout") or re.search(r"^(?:haan|ha|yes|confirm)[, ]+.*\b(?:nahi|nahin|not yet|don't|do not|wait|mat karo)\b",t):
         c.set_chat_state(uid,{**state,"confirmation_id":None,"stage":None,"offer":None})
         return response("No order placed. Your cart is still here.")
     if re.search(r'\b(track|status|where is my order)\b',t) or ("cancel" in t and "order" in t) or t.startswith("confirm cancel"):
@@ -180,6 +232,12 @@ async def plan(client,uid,text):
     if t in ("view cart","show cart","preview","checkout","review cart"):
         if not (await client.call("view_cart"))["items"]:return response("Your cart is empty. What would you like?","clarify")
         return await preview(client,uid,state)
+    if re.search(r"\b(?:meal suggestions|what should i eat|suggest something for (?:breakfast|lunch|dinner)|weather recommendations|what is good today)\b",t):
+        c.set_chat_state(uid,{**state,"confirmation_id":None,"stage":None,"offer":None})
+        r=await client.call("meal_suggestions")
+        if not r["dishes"]:return response("There are no recommendations within your remaining budget and restrictions.","clarify")
+        listing="; ".join(f"{d['name']} (₹{d['price']}, {d['eta_minutes']} min)" for d in r["dishes"])
+        return response(f"For {r['period']} in {r['city']}"+(f" ({r['weather']})" if r["weather"] else "")+f", try: {listing}. Which dish would you like? Nothing was added.", "suggestions",suggestions=r)
     p=parse(text);profile=await client.call("get_profile");cart=await client.call("view_cart")
     # Any new request revokes the previous conversational approval, even if an edit fails.
     c.set_chat_state(uid,{**state,"confirmation_id":None,"stage":None,"offer":None})
@@ -192,14 +250,24 @@ async def plan(client,uid,text):
         if len(cart["items"])!=1:return response("Which dish should I change the quantity of?","clarify")
         await client.call("add_to_cart",{"dish_id":cart["items"][0]["dish"]["id"],"quantity":p.quantity,"set_quantity":True})
         return await preview(client,uid,state)
+    preferred_restaurant=None
     if re.search(r'\b(usual|last order|same as last)\b',t):
         past=[o for o in (await client.call("list_orders"))["orders"] if o["status"]!="CANCELLED"]
         if not past:return response("No past order yet. What cuisine would you like?","clarify")
         p.query=past[0]["items"][0]["dish"]["name"].split(" (")[0].lower()
+        preferred_restaurant=past[0]["items"][0]["dish"]["restaurant_id"]
     if p.ambiguous or t in ("hi","hello","hey","hungry","order food","something","order something","kuch khana"):
         c.set_chat_state(uid,{**state,"confirmation_id":None,"stage":None,"offer":None})
         return response("What would you prefer — a cuisine, a specific dish, or a budget?","clarify")
-    p,cost,llm_used=await llm_intent(text,p)
+    if re.search(r"^(?:haan|ha|yes|confirm)[, ]+",t) and not re.search(r"\b(?:add|swap|remove|make it|change)\b",t):
+        return response("I need an unambiguous confirmation of the exact cart. Please say yes or request a specific change.","clarify")
+    cost=0.0;llm_used=False
+    # A provider augments interpretation, never executes a mutation or supplies confirmation.
+    # Exact recognised requests stay deterministic; unfamiliar natural phrasing still gets LLM help.
+    if not (p.query or p.cuisine or p.budget or p.eta or p.min_spice or p.max_spice or p.diet or p.exclude_allergens):
+        p,cost,llm_used=await llm_intent(t,p)
+    if not (p.query or p.cuisine or p.budget or p.eta or p.min_spice or p.max_spice or p.diet or p.exclude_allergens) and not re.search(r"\b(?:order|food|meal|eat|hungry|chahiye|mangao|bhejo|khaana|khana)\b",t):
+        return response("What would you prefer — a cuisine, a specific dish, or a budget?","clarify",cost=cost,llm_used=llm_used)
     c.set_chat_state(uid,{**state,"confirmation_id":None,"stage":None,"offer":None})
     excluded=set(profile["allergens"]+p.exclude_allergens)
     if ("shellfish" in excluded and re.search(r'\b(prawn|shrimp|crab)\b',t)) or ("egg" in excluded and re.search(r'\begg\b',t) and not re.search(r'no egg|without egg|egg[- ]free|allergic to egg',t)) or ("peanut" in excluded and "peanut chikki" in t):
@@ -213,6 +281,7 @@ async def plan(client,uid,text):
     available=budget-cart["total"]+(target["subtotal"] if target else 0)
     limit=available//p.quantity
     args={"limit":20,"exclude_allergens":p.exclude_allergens}
+    if preferred_restaurant:args["restaurant_id"]=preferred_restaurant
     group=p.quantity>=5 and not p.budget
     for k,v in {"query":p.query,"cuisine":p.cuisine,"diet":p.diet,"max_price":max(1,limit) if not group else None,"max_eta_minutes":p.eta,"min_spice":p.min_spice,"max_spice":p.max_spice}.items():
         if v is not None:args[k]=v
@@ -237,7 +306,7 @@ async def plan(client,uid,text):
     dish=feasible[0]
     menu=await client.call("get_menu",{"restaurant_id":dish["restaurant_id"]})
     if not any(x["id"]==dish["id"] and x["available"] for x in menu["dishes"]):return response("That dish is unavailable.","refused")
-    args={"dish_id":dish["id"],"quantity":p.quantity,"exclude_allergens":p.exclude_allergens}
+    args={"dish_id":dish["id"],"quantity":p.quantity,"exclude_allergens":p.exclude_allergens,"expected_revision":cart["revision"]}
     if p.budget:args["max_total"]=p.budget
     if p.diet:args["diet"]=p.diet
     if p.eta:args["max_eta_minutes"]=p.eta
