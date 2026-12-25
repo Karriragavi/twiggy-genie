@@ -144,6 +144,7 @@ class SearchArgs(BaseModel):
     city: str | None = None
     diet: Diet | None = None
     veg_only: bool | None = None
+    veg_type: Literal["veg", "egg", "nonveg"] | None = Field(default=None, description="Exact dish category, in addition to the authenticated profile diet restrictions")
     jain_friendly: bool | None = None
     exclude_allergens: list[str] = Field(default_factory=list)
     max_price: int | None = Field(default=None, ge=1)
