@@ -3,7 +3,8 @@ import os,sys,unittest,json
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from twiggy.agent import parse,normalize_language,llm_intent
+from twiggy.agent import parse,normalize_language,llm_intent,merge_pending
+from twiggy.local_llm import DESCRIPTIONS
 from twiggy import contextual
 import httpx
 class Intent(unittest.IsolatedAsyncioTestCase):
@@ -28,6 +29,35 @@ class Intent(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((p.diet,p.budget,p.eta,p.min_spice,p.exclude_allergens),("veg",299,30,4,["peanut"]))
         self.assertEqual(normalize_language("हाँ ऑर्डर कर दो"),"yes")
         self.assertNotEqual(normalize_language("haan, abhi nahi"),"yes")
+    async def test_spoken_money_time_quantities(self):
+        p=parse("vegetarian spicy food under three hundred and fifty no peanuts within thirty minutes")
+        self.assertEqual((p.budget,p.diet,p.eta,p.min_spice,p.exclude_allergens),(349,"veg",30,4,["peanut"]))
+        self.assertEqual(parse("within thirty minutes").budget,None)
+        self.assertEqual(parse("no more than two thousand five hundred rupees").budget,2500)
+        self.assertEqual(parse("under 1").budget,0)
+        self.assertEqual(parse("for three hundred rupees").quantity,1)
+        self.assertEqual(parse("order ten paneer biryanis").quantity,10)
+        self.assertEqual(parse("तीन सौ रुपये के अंदर तीखा वेज चाहिए").budget,299)
+        self.assertIsNone(parse("price under three hundred").query)
+    async def test_allergy_aliases_and_unknown_exclusions(self):
+        self.assertEqual(parse("allergic to almonds and sesame").exclude_allergens,["sesame","tree_nut"])
+        self.assertEqual(parse("without peanuts and no dairy").exclude_allergens,["dairy","peanut"])
+        self.assertEqual(parse("no chicken").exclude_allergens,["chicken"])
+        self.assertEqual(parse("no meat").diet,"veg")
+        self.assertIn("vegan-unverified",parse("vegan food").exclude_allergens)
+        self.assertEqual(parse("no more than 300").exclude_allergens,[])
+    async def test_pending_constraints_can_only_tighten(self):
+        original=parse("vegetarian under three hundred without peanut within thirty minutes")
+        revised=merge_pending(parse("idli sambar under 500 no dairy"),original.model_dump(),"idli sambar under 500 no dairy")
+        self.assertEqual((revised.query,revised.budget,revised.eta,revised.diet,revised.exclude_allergens),("idli sambar",299,30,"veg",["dairy","peanut"]))
+    async def test_semantic_catalogue_coverage(self):
+        path=Path(__file__).resolve().parents[1]/"data/dishes.json"
+        families={d["name"].split(" (")[0].lower() for d in json.loads(path.read_text())}
+        self.assertEqual(families,set(DESCRIPTIONS))
+    async def test_weather_unavailable_proxy_falls_back(self):
+        with patch.dict(os.environ,{"TWIGGY_WEATHER_ENABLED":"true"}),patch("twiggy.contextual.httpx.Client",side_effect=ImportError("proxy unavailable")):
+            contextual.cache.clear()
+            self.assertIsNone(contextual.get_weather("Pune"))
     async def test_weather_mock_and_attribution(self):
         real=httpx.Client
         def fake(req):
