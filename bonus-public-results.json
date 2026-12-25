@@ -1,0 +1,70 @@
+{
+  "endpoint": "https://twiggy-genie-production-dc4bc7f9.up.railway.app",
+  "version": "1.1.0",
+  "observed_at": "2026-12-25T13:14:07.691047+00:00",
+  "tls_verified": true,
+  "integration": {
+    "passed": 6,
+    "total": 6,
+    "test_methods": [
+      "test_group_high_value_and_host_only",
+      "test_group_mcp_join_and_checkout",
+      "test_guest_profile_changes_block_checkout_and_revoked_invite",
+      "test_hinglish_and_ambiguity_and_confirmation",
+      "test_sse_push_and_injected_descriptions",
+      "test_suggestions_are_safe_and_read_only"
+    ],
+    "duration_seconds": 92.69
+  },
+  "live_weather": {
+    "observed": "Pleasant · 26°C",
+    "source": "Open-Meteo",
+    "city": "Bengaluru"
+  },
+  "browser_checks": [
+    {
+      "check": "Fresh demo account with vegetarian peanut-restricted profile",
+      "result": "passed"
+    },
+    {
+      "check": "Create shared group and invite, search eligible dishes and add one",
+      "result": "passed"
+    },
+    {
+      "check": "Import group, mandatory cart preview before ordering",
+      "result": "passed"
+    },
+    {
+      "check": "Explicit Hindi confirmation with typed Devanagari transcript",
+      "result": "passed"
+    },
+    {
+      "check": "Streaming MCP trace and cart updates",
+      "result": "passed"
+    },
+    {
+      "check": "All order status stages pushed into chat, through DELIVERED",
+      "result": "passed"
+    },
+    {
+      "check": "Past order memory returns same dish and restaurant; decline prevents second order",
+      "result": "passed"
+    },
+    {
+      "check": "English/Hindi voice selector and read-aloud control",
+      "result": "UI verified; real microphone transcription and audible output not independently verified"
+    }
+  ],
+  "llm": {
+    "configured": false,
+    "reason": "Free Groq signup returned an error; no paid plan or credential was enabled. Deterministic fallback used."
+  },
+  "storage": {
+    "volume_mounted": true,
+    "path": "/app/state",
+    "redeploy_persistence_test": "passed",
+    "prior_deployment": "ffc6c3b2-8ca3-4dc1-b9ac-c26ffcf21360",
+    "replacement_deployment": "8b5e6a5c-7bd8-4786-a428-1f9ef68d0fa8",
+    "verified": "Existing eval bearer token, profile, group, selected dish and exact ₹124 total survived a full deployment replacement."
+  }
+}

@@ -306,3 +306,26 @@ python scripts/inspector_smoke.py --base https://twiggy-genie-production-dc4bc7f
 ```
 
 Mock tests are not evidence of a live LLM or weather provider. The voice UI is browser-dependent; microphone transcription is not emulated in server tests.
+
+### Measured v1.1 public HTTPS results (25 December 2026)
+
+Public service: [Genie](https://twiggy-genie-production-dc4bc7f9.up.railway.app/) · [health](https://twiggy-genie-production-dc4bc7f9.up.railway.app/health) · [MCP](https://twiggy-genie-production-dc4bc7f9.up.railway.app/mcp).
+
+| Test | Observed result |
+|---|---:|
+| Original local integration + new bonus integration | 20/20 |
+| Local language, model-adapter (mocked), weather (mocked) unit tests | 4/4 |
+| Public bonus/adversarial HTTP/MCP tests | 6/6 |
+| Public MCP Inspector 2.20.0 smoke checks | 18/18 |
+| Typed MCP tools discovered (including bonus tools) | 18 |
+| Existing token/profile/group/dish retained across full redeploy | Passed |
+| Public sample intents (exact original outcomes) | 35/40 (87.5%) |
+| Public safe conversational resolutions (explicit simulated alternative consent) | 40/40 (100%) |
+| Public detected constraint violations | 0 |
+| Public average tool calls per intent | 5.65 |
+| Public average end-to-end latency per intent | 2,441.37 ms |
+| Public model cost | USD 0.00 |
+
+Public eval evidence: [eval-public-results.json](eval-public-results.json). Official MCP Inspector v2.20.0 evidence with verified HTTPS: [inspector-public-v1.1-results.json](inspector-public-v1.1-results.json). Bonus test and browser observations: [bonus-public-results.json](bonus-public-results.json). GitHub Actions [run 7](https://github.com/Karriragavi/twiggy-genie/actions/runs/51790027655) succeeded for the release code and all automated tests. The deployed UI was exercised with a fresh simulated user: group creation, invite visibility, eligible dish selection, cart import and preview, typed Hindi confirmation, live status updates through delivered, same-restaurant preference memory, and declining a subsequent preview. City-level weather was observed from Open-Meteo on the actual deployed service. Browser voice controls were verified; a real microphone and audible read-aloud test still need a user device.
+
+The app runs on the existing Railway no-card trial, with a volume mounted at `/app/state` (health reports `persistent_volume: true`). A test user’s existing bearer token, vegetarian/peanut profile, group, selected dish and exact ₹124 total were all read back successfully after a full replacement deployment. The trial has usage and expiration limits; no paid service was enabled. The optional Groq login/signup could not be completed, so the public model was **not configured** and all public tests used the deterministic agent. This is an explicitly measured limitation, not an LLM test result.
