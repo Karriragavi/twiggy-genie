@@ -13,5 +13,7 @@ for _ in $(seq 1 50); do
   if curl --noproxy '*' -fsS "$TEST_BASE/health" >/dev/null 2>&1; then break; fi
   sleep .2
 done
+python tests/test_intent.py
 python tests/test_integration.py
+python tests/test_bonus.py
 python scripts/eval.py --base "$TEST_BASE"

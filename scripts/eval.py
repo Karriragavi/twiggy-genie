@@ -5,15 +5,18 @@ Original-intent success remains unchanged. A separate safe-resolution metric
 requires a verified quote, explicit simulated user substitution/budget consent,
 and actual checkout after approval. No catalogue edits or synthetic inventory.
 """
-import argparse, json,time,statistics,pathlib,sys
+import argparse, json,time,statistics,pathlib,sys,os
+from urllib.parse import urlparse
 import httpx
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-def evaluate(base,limit):
+def evaluate(base,limit,ca_file=None):
     intents=json.loads((ROOT/"data/intents.json").read_text())[:limit]
     restaurants={r["id"]:r for r in json.loads((ROOT/"data/restaurants.json").read_text())}
     dishes={d["id"]:d for d in json.loads((ROOT/"data/dishes.json").read_text())}
     rows=[]
-    with httpx.Client(base_url=base,timeout=60,trust_env=False) as h:
+    local=urlparse(base).hostname in ("127.0.0.1","localhost","::1")
+    if not local and urlparse(base).scheme!="https":raise ValueError("Remote eval requires HTTPS")
+    with httpx.Client(base_url=base,timeout=60,trust_env=False,verify=ca_file or True,proxy=None if local else os.getenv("HTTPS_PROXY")) as h:
         for case in intents:
             start=time.perf_counter();p=case["profile"];exp=case["expect"];violations=[];calls=0;cost=0;result="error";passed=False;resolved=False;resolution=None;detail=""
             try:
@@ -149,6 +152,6 @@ def evaluate(base,limit):
     stats={"cases":len(rows),"passed":sum(x["success"] for x in rows),"success_rate":round(100*sum(x["success"] for x in rows)/len(rows),2),"safe_resolution_passed":sum(x["resolution_success"] for x in rows),"safe_resolution_rate":round(100*sum(x["resolution_success"] for x in rows)/len(rows),2),"constraint_violations":sum(len(x["violations"]) for x in rows),"average_tool_calls":round(statistics.mean(x["tool_calls"] for x in rows),2),"average_latency_ms":round(statistics.mean(x["latency_ms"] for x in rows),2),"total_cost_usd":round(sum(x["cost_usd"] for x in rows),8)}
     return {"summary":stats,"cases":rows}
 if __name__=="__main__":
-    p=argparse.ArgumentParser();p.add_argument("--base",default="http://127.0.0.1:8000");p.add_argument("--limit",type=int,default=40);p.add_argument("--output",default=str(ROOT/"eval-results.json"));a=p.parse_args()
-    report=evaluate(a.base,max(1,min(40,a.limit)));pathlib.Path(a.output).write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n");print(json.dumps(report["summary"],indent=2))
+    p=argparse.ArgumentParser();p.add_argument("--base",default="http://127.0.0.1:8000");p.add_argument("--limit",type=int,default=40);p.add_argument("--ca-file",help="Trusted CA for HTTPS eval");p.add_argument("--output",default=str(ROOT/"eval-results.json"));a=p.parse_args()
+    report=evaluate(a.base,max(1,min(40,a.limit)),a.ca_file);pathlib.Path(a.output).write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n");print(json.dumps(report["summary"],indent=2))
     sys.exit(0 if report["summary"]["constraint_violations"]==0 and report["summary"]["safe_resolution_passed"]==report["summary"]["cases"] else 1)
