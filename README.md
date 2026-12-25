@@ -26,7 +26,7 @@ Try:
 - In Delhi or Pune, ask for “chicken biryani for two”. Genie presents real chicken alternatives when biryani is unavailable; select an option, review, then say yes.
 - In Hyderabad with a tree-nut allergy, ask for “a dessert under ₹150”. Genie quotes alternatives without adding anything. An above-request-budget option requires a separate explicit command, e.g. “choose option 1 with budget ₹184”, followed by checkout confirmation.
 
-The live cart, quantity controls, tool trace, streamed chat replies, order progress, and browser voice input / optional speech synthesis are in the web app. Speech support is browser-dependent. When the model is not configured, the built-in planner handles known dishes, cuisine categories, quantities, budgets, allergy/diet words, clarifications and multi-turn edits.
+The live cart, quantity controls, tool trace, streamed chat replies, order progress, and browser voice input / optional speech synthesis are in the web app. Speech support includes offline voice in the v1.2 Docker build, with browser fallback. When the model is not configured, the built-in planner handles known dishes, cuisine categories, quantities, budgets, allergy/diet words, clarifications and multi-turn edits.
 
 ## Required test-token contract
 
@@ -141,7 +141,7 @@ Default execution is offline and deterministic. To enable tool-calling interpret
 python -m uvicorn twiggy.main:app --host 127.0.0.1 --port 8000 --env-file .env
 ```
 
-The LLM returns a typed food-criteria function call only, while Genie authorizes all actual commerce tools itself. No payment/placement capability is exposed to the model. Provider compatibility and costs depend on the model and its pricing. Set input/output price per million tokens if measuring cost. No actual LLM invocation was tested without an API key.
+The LLM returns a typed food-criteria function call only, while Genie authorizes all actual commerce tools itself. No payment/placement capability is exposed to the model. Provider compatibility and costs depend on the model and its pricing. Set input/output price per million tokens if measuring cost. The historical hosted adapter was mock-tested only; see v1.2 below for actual no-key CPU inference.
 
 ## Tests & reproducible evaluations
 
@@ -329,3 +329,43 @@ Public service: [Genie](https://twiggy-genie-production-dc4bc7f9.up.railway.app/
 Public eval evidence: [eval-public-results.json](eval-public-results.json). Official MCP Inspector v2.20.0 evidence with verified HTTPS: [inspector-public-v1.1-results.json](inspector-public-v1.1-results.json). Bonus test and browser observations: [bonus-public-results.json](bonus-public-results.json). GitHub Actions [run 7](https://github.com/Karriragavi/twiggy-genie/actions/runs/51790027655) succeeded for the release code and all automated tests. The deployed UI was exercised with a fresh simulated user: group creation, invite visibility, eligible dish selection, cart import and preview, typed Hindi confirmation, live status updates through delivered, same-restaurant preference memory, and declining a subsequent preview. City-level weather was observed from Open-Meteo on the actual deployed service. Browser voice controls were verified; a real microphone and audible read-aloud test still need a user device.
 
 The app runs on the existing Railway no-card trial, with a volume mounted at `/app/state` (health reports `persistent_volume: true`). A test user’s existing bearer token, vegetarian/peanut profile, group, selected dish and exact ₹124 total were all read back successfully after a full replacement deployment. The trial has usage and expiration limits; no paid service was enabled. The optional Groq login/signup could not be completed, so the public model was **not configured** and all public tests used the deterministic agent. This is an explicitly measured limitation, not an LLM test result.
+
+## v1.2 no-key local AI and offline voice
+
+The Docker image includes a pinned, quantized **FLAN-T5-small** instruction-tuned language model
+([original Apache-2.0 model](https://huggingface.co/google/flan-t5-small), [ONNX quantization](https://huggingface.co/Xenova/flan-t5-small/tree/311454e83bc784267fd7eef5940ee854144abbec)).
+It performs real CPU inference with ONNX Runtime; no external model account, API key, GPU, credits, or model API fee is required.
+For unfamiliar dish descriptions, a conservative static candidate retriever narrows the vocabulary and the neural model proposes a food name.
+Genie asks the user to confirm the interpretation by stating the dish name; it never adds an inferred dish or converts model output into checkout consent.
+Known requests remain on the deterministic parser. This small model is intentionally not a general-purpose conversation model; unsupported or ambiguous requests clarify.
+The optional external OpenAI-compatible typed function adapter remains available, with OpenRouter restricted to explicit free model IDs; it is not used for the no-key deployment.
+
+Voice now supports browser microphone recording (English India, English US, Hindi), WAV upload, offline [Vosk small models](https://alphacephei.com/vosk/models.html) (Apache-2.0), and offline [eSpeak NG](https://github.com/espeak-ng/espeak-ng) spoken replies.
+Audio is processed in memory by the authenticated service and not retained by the application. Supported upload: mono 16-bit PCM WAV, 16 kHz, at most 15 seconds.
+The browser resamples a microphone recording to that format. Recognition writes editable text to the composer, **never** sends it automatically, and never creates a cart or order.
+The user must review the exact transcript, especially diet, allergies, quantity and budget, then submit and confirm the normal cart preview. Speech recognition and kitchen allergen labels are not guarantees.
+The US-English option is useful when the India-English model misrecognizes a recording; the user chooses the language.
+In browsers without local deployed models, the existing browser speech APIs are a fallback. Microphone permissions and acoustic quality vary by device.
+
+```bash
+# Docker includes all checked model assets and synthesis binary.
+docker build -t twiggy-genie:v1.2 .
+docker run --rm -p 8000:8000 -e TWIGGY_PUBLIC_URL=http://localhost:8000 twiggy-genie:v1.2
+# In another shell: test actual synthetic PCM audio and real local inference.
+TEST_BASE=http://127.0.0.1:8000 TEST_VOICE_LIVE=true python tests/test_voice.py
+# Public demo, with verified TLS:
+TEST_BASE=https://twiggy-genie-production-dc4bc7f9.up.railway.app TEST_VOICE_LIVE=true python tests/test_voice.py
+```
+
+`GET /health` exposes the configured model name and available voice locales (not any credentials).
+`GET /api/voice/capabilities`, `POST /api/voice/transcribe?language=hi-IN` (raw audio/wav),
+and `POST /api/voice/synthesize` (JSON text/language) require the user's bearer token.
+Inference is serialized, bounded and isolated from checkout; Docker verifies SHA-256 for model downloads.
+For an ordinary lightweight Python development install without models, skip the explicitly enabled acoustic test and use `bash scripts/check.sh`.
+No paid model service was used; hosting remains subject to Railway's free trial quota and expiration.
+
+Measured local model/voice test: **6/6 passed** with real pinned models, verified generated PCM, authenticated endpoints and MCP-driven ordering.
+Actual local FLAN-T5 inference interpreted "I want to eat the steamed white savory cakes served with lentil stew" as idli sambar, asked for explicit dish clarification, and only permitted checkout after a new preview and confirmation (model API cost USD 0).
+Synthetic US-English "order spicy food" yielded "spicy food" and completed a vegetarian, peanut-excluded, ₹299-capped order with separate confirmation; synthetic Hindi "पनीर" yielded "पनीर", produced a preview, and was declined.
+The synthetic India-English sample "vegetarian spicy food" was misrecognized as "ariane five people"; it was **not submitted**.
+This is actual acoustic recognition on synthetic speech, not a microphone recording of a human or a measured general ASR accuracy benchmark. A human device test is recommended for the final demonstration.
