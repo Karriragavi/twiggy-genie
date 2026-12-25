@@ -66,10 +66,12 @@ Run the actual MCP Inspector CLI (pinned to v2.20.0; Node.js and npm required) a
 ```bash
 python scripts/inspector_smoke.py --base http://localhost:8000
 # After deployment, use the actual public HTTPS origin instead.
-python scripts/inspector_smoke.py --base https://YOUR-SERVICE.onrender.com
+python scripts/inspector_smoke.py --base https://twiggy-genie-production-dc4bc7f9.up.railway.app --output inspector-public-results.json
 ```
 
-Measured local HTTPS result: **18/18 checks passed using MCP Inspector 2.20.0** with a locally trusted test certificate, without disabling TLS verification. See inspector-results.json. This evidence is local, not proof of a public deployment. The test runner supports a custom trusted CA via --ca-file for local TLS tests.
+Measured local HTTPS result: **18/18 checks passed using MCP Inspector 2.20.0** with a locally trusted test certificate, without disabling TLS verification. See [inspector-results.json](inspector-results.json).
+
+Measured **public HTTPS** result (25 December 2026): **18/18 checks passed (100%)**, with 11 discovered tools, using MCP Inspector 2.20.0 against the deployed Railway service. See [inspector-public-results.json](inspector-public-results.json). The test environment used its configured trusted HTTPS proxy CA bundle (`--ca-file "$SSL_CERT_FILE"`); TLS verification was not disabled. The test used fresh evaluation users and simulated orders only. This is a smoke-test result, not a claim about unseen evaluation cases.
 
 | Tool | Arguments / purpose |
 |---|---|
@@ -188,7 +190,7 @@ Genie tries the exact request first. If no eligible exact option fits, it finds 
 
 Quotes do not add items, do not update profiles, and do not issue checkout IDs. A simple yes cannot select an alternative. A user must choose the numbered option; a higher request budget must be explicitly entered and must remain within the existing authenticated profile budget. For a higher profile budget, the user must edit My profile and repeat the original request. Cart/profile changes and five-minute quote expiry invalidate selection. The selected dish is re-read from its menu, the mutation checks the expected cart revision atomically, and the normal preview/checkout flow runs. The UI includes explicit selection and budget-approval buttons.
 
-Browser automation could not be run on this machine because Chromium's executable was missing; JavaScript syntax and real HTTP SSE flow were tested. The official Python SDK and MCP Inspector CLI have both been tested. The HTTPS Inspector test connects to a local TLS server. No public deployment or third-party LLM test has been performed.
+Browser automation could not be run on this machine because Chromium's executable was missing; JavaScript syntax and real HTTP SSE flow were tested. The official Python SDK and MCP Inspector CLI have both been tested. The HTTPS Inspector smoke tests passed both against the local TLS server and the public Railway deployment. No third-party LLM test has been performed.
 
 ## Deployment
 
@@ -200,6 +202,21 @@ docker run --rm -p 8000:8000 -v twiggy-state:/app/state \
 ```
 
 For public deployment, use a Docker-capable host, attach persistent storage at /app/state, set TWIGGY_PUBLIC_URL to the public HTTPS origin (no trailing slash), set PORT as required by the platform, and expose /mcp and /api/eval/token for evaluation. Test token endpoint is enabled by default for the challenge; disable with TWIGGY_EVAL_ENABLED=false in ordinary production. Set TWIGGY_ALLOWED_HOSTS if an additional trusted hostname is required. TLS, proper rates/quotas, external OAuth, geocoding and a production database are recommended for commercial use.
+
+### Live Railway HTTPS demo
+
+- Genie web app: https://twiggy-genie-production-dc4bc7f9.up.railway.app/
+- Health: https://twiggy-genie-production-dc4bc7f9.up.railway.app/health
+- MCP Streamable HTTP: https://twiggy-genie-production-dc4bc7f9.up.railway.app/mcp
+- Fresh test token:
+
+```bash
+curl -X POST https://twiggy-genie-production-dc4bc7f9.up.railway.app/api/eval/token \
+  -H 'Content-Type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
+Use the returned token as the MCP bearer token. The public service was deployed from this repository's main branch using the Dockerfile. It is a demo on Railway's no-card free trial (subject to the available credit and time limit). The SQLite data is ephemeral without persistent storage. If the trial expires, switch to the available free plan and redeploy; no paid plan has been configured. Do not use this demo for real orders or financial transactions.
 
 ### Render HTTPS demo
 
@@ -214,7 +231,7 @@ The free demo's SQLite database is ephemeral and can reset on restart, redeploy 
 
 ### Publish to a new public GitHub repository
 
-This project has not been pushed to GitHub from the development environment (no authenticated GitHub CLI). Create the public repository after extracting the source archive:
+The project is published publicly at [Karriragavi/twiggy-genie](https://github.com/Karriragavi/twiggy-genie). To create a separate repository from the source archive:
 
 ```bash
 git init -b main
@@ -239,6 +256,7 @@ twiggy/
   Dockerfile          Deployment container
   render.yaml         Free public HTTPS demo configuration
   inspector-results.json  Measured local HTTPS Inspector report
+  inspector-public-results.json  Measured public Railway HTTPS Inspector report
   ARCHITECTURE.md     Design and threat model
   eval-results.json   Measured baseline-compatible and safe-resolution results
   eval-baseline.json  Original baseline run
