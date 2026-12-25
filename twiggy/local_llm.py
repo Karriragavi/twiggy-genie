@@ -46,10 +46,36 @@ DESCRIPTIONS = {
     "chocolate brownie": "chocolate fudge baked cocoa square dessert",
     "lemon rice": "citrus yellow tangy lemon tempered grains",
     "chettinad chicken": "poultry pepper aromatic tamil curry",
+    "aloo paratha": "stuffed flatbread wheat potato griddle flaky breakfast",
+    "butter chicken": "creamy tomato butter poultry tandoori gravy",
+    "chicken kathi roll": "poultry wrap flatbread street filling rolled",
+    "chole bhature": "chickpea chickpeas curry puffed fried leavened bread",
+    "dabeli": "kutch buns potato pomegranate tangy stuffed sweet",
+    "dal makhani": "slow cooked black lentils creamy buttery kidney beans",
+    "egg biryani": "aromatic layered basmati boiled eggs spices pot",
+    "egg fried rice": "stir-fried scrambled eggs grains wok",
+    "jeera rice": "cumin fragrant basmati tempered grains",
+    "kadai paneer": "cottage cheese capsicum tomatoes wok dry masala",
+    "kung pao chicken": "poultry peanuts chilli sichuan wok spicy",
+    "mysore masala dosa": "crispy crepe red chutney potato fermented pancake",
+    "paneer butter masala": "cottage cheese creamy buttery tomato gravy",
+    "pani puri": "hollow crispy balls tangy tamarind water street snack",
+    "peanut chikki": "groundnut jaggery brittle crunchy sweet bar",
+    "rogan josh": "kashmiri lamb goat red aromatic meat curry",
+    "schezwan fried rice": "stir-fried red chilli garlic wok grains",
+    "vada pav": "potato fritter bun garlic chutney mumbai snack",
 }
 QUERIES=tuple(DESCRIPTIONS)
 def anchors(text):
-    words=set(re.findall(r"[a-z]+(?:-[a-z]+)?",text.lower()))
+    # Negative/exclusion phrases and generic spice/diet/budget words are
+    # constraints, not semantic clues to a dish. In particular "spicy food,
+    # no peanuts" must not be interpreted as a peanut-containing dish.
+    descriptors=re.sub(r"\b(?:no|without|avoid|allergic to|intolerant to|cannot eat|can't eat|free of)\s+(?:any |all )?[^,.;!?]+"," ",text.lower())
+    words=set(re.findall(r"[a-z]+(?:-[a-z]+)?",descriptors))
+    words-={"spicy","mild","hot","light","vegetarian","nonveg","vegan","jain","food","meal","lunch","dinner","breakfast","under","budget","rupees","minutes","one","two","three","four","five","hundred","thousand"}
+    # Normalize common descriptive plurals; never infer constraint values.
+    words.update(w[:-1] for w in list(words) if w.endswith("s") and len(w)>4)
+    words.update(w.replace("-","") for w in list(words) if "-" in w)
     scores=[(len(words & set(desc.split())),name) for name,desc in DESCRIPTIONS.items()]
     scores.sort(reverse=True)
     if scores[0][0]<2:return []
@@ -100,7 +126,7 @@ def interpret(text):
         model_result=json.loads(result.stdout)
         if model_result.get("inferred") and model_result.get("model")==MODEL:
             q=model_result.get("query")
-            return {"query":q if q in anchors(text) else None,"model":MODEL}
+            return {"query":q if q in anchors(text) else None,"model":MODEL,"options":anchors(text)}
     except (subprocess.SubprocessError,ValueError,OSError):
         return None
     finally:slot.release()
