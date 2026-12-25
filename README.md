@@ -405,3 +405,57 @@ Hosting is on Railway's existing, no-card free trial, subject to its usage credi
 Raw public outputs: [all 40 eval cases](eval-public-v1.2-results.json) and [all 18 Inspector checks](inspector-public-v1.2-results.json). The files were fetched from the public verification branch and matched against the actual test outputs byte-for-byte. The browser also showed the AI trace with FLAN-T5-small INT8, two read-only MCP calls, and an empty cart while asking whether the diner meant idli sambar.
 
 Supplemental integration regression: all **13/13 network-compatible tests** in tests/test_integration.py passed on public HTTPS (205.68 s). The first remote attempt used the local-only test client's proxy-disabled default and could not resolve the host; the rerun supplied the environment's HTTPS proxy and trusted CA without changing application logic or assertions. The remaining 14th test directly fast-forwards a disposable SQLite fixture and passed locally; it was intentionally not executed against the persistent public database. Live lifecycle progression is independently covered by the bonus SSE test.
+
+## v1.3 voice-assisted review and constraint-preserving AI
+
+The same free, pinned FLAN-T5-small INT8 model now uses descriptive retrieval
+covering all **46 distinct catalogue dish families**. A descriptive request may
+contain food allergies, diet, budget, time and quantities; the deterministic
+planner extracts them independently and the model can only suggest a known food
+name (or admit uncertainty). No model inference can place an order or increase a
+limit. If a clarification is needed, a revision-bound five-minute pending
+intent retains and tightens those restrictions across turns; a bare "yes" cannot
+choose a dish. Unknown allergens and unverifiable ingredient restrictions fail
+closed. Explicitly named swaps use the requested destination dish, and quantity
+updates recheck newly stated restrictions before mutating the existing cart.
+
+Spoken numbers are parsed in context: “under three hundred” means a strict
+₹299 cap, “within thirty minutes” is an ETA rather than a ₹30 budget, and Hindi
+and Romanized Hinglish number phrases are supported. A garbled budget such as
+“under free” prompts for an explicit amount rather than using the profile cap.
+Known allergen aliases (e.g. cashew/almond → tree_nut) are normalized in code;
+untracked exclusions such as sesame are not claimed safe.
+
+Voice recognition now keeps its unrestricted transcript and provides independent
+food-vocabulary-assisted acoustic decoding candidates, checking another English
+locale when the first results disagree or appear uncertain. The vocabulary is
+built from public catalogue dish names and general ordering words, not recorded
+user data or test answers. The browser displays conflicting candidates and
+allows replaying the original recording; the diner explicitly chooses or types
+the words they said, reviews the editable text, then presses Send. No option is
+auto-submitted, and selecting a transcript is never checkout confirmation.
+Decoder confidence is not a calibrated accuracy estimate. Recognition can
+still be wrong; human microphone and accent testing remain important.
+
+The original benchmark is unchanged. An independent, read-only catalogue audit
+([audit script](scripts/audit_catalogue.py), [output](catalogue-feasibility.json))
+shows zero open inventory matches for five original intents (5, 15, 20, 29, 34).
+No code can truthfully create those exact orders without changing the catalogue
+or request. The exact-intent and safe-consensual-resolution metrics remain
+separate; the supplied data files are hashed in the audit.
+
+Reproduce local regression using a Python 3.12 environment:
+```bash
+bash scripts/check.sh
+python scripts/audit_catalogue.py
+# With the pinned model files and eSpeak installed (or the Docker image):
+TEST_BASE=http://127.0.0.1:8000 TEST_VOICE_LIVE=true python tests/test_voice.py
+```
+
+The upgrade uses the existing pinned local model assets, not a paid LLM or
+speech API. Railway deployment remains subject to the existing free-trial quota.
+
+Local v1.3 model-enabled measurements: **35/40 exact**, **40/40 safe resolutions**,
+**zero constraint violations**, 5.65 average MCP tool calls, 454.61 ms average local latency, and USD 0 model API cost. The actual
+model/audio suite passed 8/8; the integration suite passed 17/17, and bonus
+suite 6/6. See [local evaluation report](eval-local-v1.3-results.json).
