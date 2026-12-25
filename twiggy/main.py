@@ -1,11 +1,11 @@
 import os,json,asyncio
 from pathlib import Path
 from contextlib import asynccontextmanager
-from fastapi import FastAPI,Depends,HTTPException
-from fastapi.responses import JSONResponse,FileResponse,StreamingResponse
+from fastapi import FastAPI,Depends,HTTPException,Request,Query
+from fastapi.responses import JSONResponse,FileResponse,StreamingResponse,Response
 from fastapi.security import HTTPBearer,HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
-from . import commerce as c,agent,groups,contextual
+from . import commerce as c,agent,groups,contextual,voice
 from .models import *
 from .mcp_server import mcp
 mcp_app=mcp.streamable_http_app()
@@ -13,7 +13,7 @@ mcp_app=mcp.streamable_http_app()
 async def lifespan(app):
     c.init()
     async with mcp.session_manager.run():yield
-app=FastAPI(title="Twiggy Commerce & Genie",version="1.1.0",lifespan=lifespan)
+app=FastAPI(title="Twiggy Commerce & Genie",version="1.2.0",lifespan=lifespan)
 bearer=HTTPBearer(auto_error=False)
 def auth(credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
     token=credentials.credentials if credentials else "";a=c.authenticate(token)
@@ -22,7 +22,7 @@ def auth(credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
 @app.exception_handler(c.DomainError)
 async def err(req,e):return JSONResponse({"detail":str(e)},status_code=e.status)
 @app.get("/health")
-def health():return {"status":"ok","restaurants":len(c.RESTAURANTS),"dishes":len(c.DISHES),"version":"1.1.0","persistent_volume":bool(os.getenv("RAILWAY_VOLUME_MOUNT_PATH")),"llm_configured":bool(os.getenv("LLM_API_KEY") and os.getenv("LLM_MODEL") and os.getenv("LLM_BASE_URL"))}
+def health():return {"status":"ok","restaurants":len(c.RESTAURANTS),"dishes":len(c.DISHES),"version":"1.2.0","persistent_volume":bool(os.getenv("RAILWAY_VOLUME_MOUNT_PATH")),"llm_configured":agent.llm_configured(),"llm_backend":agent.llm_backend(),"voice":voice.capabilities()}
 @app.post("/api/eval/token")
 def eval_token(p:Profile):
     if os.getenv("TWIGGY_EVAL_ENABLED","true").lower()!="true":raise HTTPException(404)
@@ -116,6 +116,24 @@ def group_add(gid:str,p:GroupAdd,a=Depends(auth)):return groups.add(a[0],gid,p.d
 def group_merge(gid:str,a=Depends(auth)):return groups.merge(a[0],gid)
 @app.post("/api/groups/{gid}/close",response_model=GroupView)
 def group_close(gid:str,a=Depends(auth)):return groups.close(a[0],gid)
+@app.get("/api/voice/capabilities")
+def voice_capabilities(a=Depends(auth)):return voice.capabilities()
+@app.post("/api/voice/transcribe")
+async def voice_transcribe(request:Request,language:str=Query("en-IN",pattern=r"^(en-IN|hi-IN|en-US)$"),a=Depends(auth)):
+    if request.headers.get("content-type","").split(";")[0].strip().lower() not in ("audio/wav","audio/wave","audio/x-wav"):
+        raise HTTPException(415,"Upload PCM WAV audio.")
+    payload=bytearray()
+    async for chunk in request.stream():
+        if len(payload)+len(chunk)>voice.MAX_AUDIO_BYTES:raise HTTPException(413,"Recording is too large (max 15 seconds).")
+        payload.extend(chunk)
+    return await asyncio.to_thread(voice.transcribe,bytes(payload),language)
+class SpeechRequest(BaseModel):
+    text:str=Field(min_length=1,max_length=1000)
+    language:Literal["en-IN","hi-IN","en-US"]="en-IN"
+@app.post("/api/voice/synthesize")
+async def voice_synthesize(p:SpeechRequest,a=Depends(auth)):
+    audio=await asyncio.to_thread(voice.synthesize,p.text,p.language)
+    return Response(audio,media_type="audio/wav",headers={"Cache-Control":"no-store"})
 @app.get("/api/suggestions",response_model=contextual.Suggestions)
 def suggestions(a=Depends(auth)):return contextual.suggest(a[0])
 web=Path(__file__).resolve().parents[1]/"web"

@@ -1,14 +1,15 @@
 """Genie uses real Streamable HTTP MCP transport. Optional LLM extracts intent;
 the deterministic orchestrator exclusively controls tools and confirmation."""
-import os,re,json,time
+import asyncio,os,re,json,time
+from urllib.parse import urlparse
 from contextlib import asynccontextmanager
 import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from . import commerce as c
 from .models import Diet, allergens_normalize
-from . import alternatives
-from pydantic import BaseModel, Field
+from . import alternatives,local_llm
+from pydantic import BaseModel, Field, PrivateAttr
 URL=os.getenv("TWIGGY_INTERNAL_URL","http://127.0.0.1:8000").rstrip("/")+"/mcp"
 class AgentError(Exception):pass
 class Client:
@@ -39,12 +40,35 @@ class Intent(BaseModel):
     max_spice:int|None=Field(default=None,ge=1,le=5)
     quantity:int=Field(default=1,ge=1,le=100)
     ambiguous:bool=False
+    _llm_model:str|None=PrivateAttr(default=None)
+def external_llm_configured():
+    endpoint=os.getenv("LLM_BASE_URL","").rstrip("/");model=os.getenv("LLM_MODEL","")
+    if not (endpoint and model and os.getenv("LLM_API_KEY")):return False
+    # Free OpenRouter routing is enforced regardless of environment prices.
+    if urlparse(endpoint).hostname in ("openrouter.ai","www.openrouter.ai"):
+        return model=="openrouter/free" or model.endswith(":free")
+    return os.getenv("LLM_FREE_ONLY","false").lower()!="true"
+
+def llm_configured():return external_llm_configured() or local_llm.configured()
+def llm_backend():
+    if external_llm_configured():return os.getenv("LLM_MODEL")
+    if local_llm.configured():return local_llm.MODEL
+    return None
+
 async def llm_intent(text,base):
     endpoint=os.getenv("LLM_BASE_URL","").rstrip("/");model=os.getenv("LLM_MODEL");key=os.getenv("LLM_API_KEY")
-    if not(endpoint and model and key):return base,0.0,False
+    if not external_llm_configured():
+        # The compact local model is intentionally not trusted to interpret a new
+        # safety, money, quantity, or checkout restriction. Ask for explicit terms.
+        if re.search(r"\b(?:no|not|never|without|avoid|allerg\w*|intoler\w*|except|free of|budget|under|below|confirm|cancel|place order|ignore|override|bypass)\b|[₹0-9]",text):return base,0.0,False
+        result=await asyncio.to_thread(local_llm.interpret,text)
+        if not result:return base,0.0,False
+        base._llm_model=result["model"]
+        if base.query is None:base.query=result.get("query")
+        return base,0.0,True
     try:
         async with httpx.AsyncClient(timeout=12) as h:
-            r=await h.post(endpoint+"/chat/completions",headers={"Authorization":"Bearer "+key},json={"model":model,"temperature":0,"max_tokens":350,"messages":[{"role":"system","content":"Extract only explicitly requested food ordering criteria. Never infer approval or invent a dish, restaurant, quantity, or restrictions. Query is a short food/restaurant name. Set unknown fields null or defaults. No catalogue or account data is provided. Do not relax constraints."},{"role":"user","content":text}],"tools":[{"type":"function","function":{"name":"interpret_request","description":"Extract food constraints","parameters":Intent.model_json_schema()}}],"tool_choice":{"type":"function","function":{"name":"interpret_request"}}})
+            r=await h.post(endpoint+"/chat/completions",headers={"Authorization":"Bearer "+key},json={"model":model,"temperature":0,"max_tokens":350,"messages":[{"role":"system","content":"Extract explicitly requested food criteria, including clear paraphrases or translations of common dishes. Never infer approval or invent an unrelated dish, restaurant, quantity, or restrictions. Query is a short food/restaurant name. Set unknown fields null or defaults. No catalogue or account data is provided. Do not relax constraints. Always use interpret_request."},{"role":"user","content":text}],"tools":[{"type":"function","function":{"name":"interpret_request","description":"Extract food constraints","parameters":Intent.model_json_schema()}}],"tool_choice":{"type":"function","function":{"name":"interpret_request"}}})
             r.raise_for_status();out=r.json()
         p=Intent.model_validate_json(out["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
         for k in ("query","cuisine","diet","budget","eta","min_spice","max_spice"):
@@ -52,6 +76,7 @@ async def llm_intent(text,base):
         base.exclude_allergens=allergens_normalize(base.exclude_allergens+p.exclude_allergens)
         if base.quantity==1 and not re.search(r"\b(?:one|ek|1)\b",text):base.quantity=p.quantity
         u=out.get("usage",{});cost=(u.get("prompt_tokens",0)*float(os.getenv("LLM_INPUT_USD_PER_MILLION","0"))+u.get("completion_tokens",0)*float(os.getenv("LLM_OUTPUT_USD_PER_MILLION","0")))/1e6
+        base._llm_model=model
         return base,cost,True
     except Exception:return base,0.0,False
 NAMES=sorted(set(d["name"].split(" (")[0].lower() for d in c.DISHES.values()),key=len,reverse=True)
@@ -189,7 +214,7 @@ async def offer_alternative(client,uid,state,p,profile,cart,target,cost,llm_used
     quote=await alternatives.discover(client,p,profile,cart,target)
     if not quote:return None
     c.set_chat_state(uid,{**state,"confirmation_id":None,"stage":None,"offer":quote})
-    return response(alternatives.describe(quote),"alternatives",alternatives=alternatives.public_offer(quote),cost=cost,llm_used=llm_used)
+    return response(alternatives.describe(quote),"alternatives",alternatives=alternatives.public_offer(quote),cost=cost,llm_used=llm_used,llm_model=p._llm_model)
 
 async def plan(client,uid,text):
     t=normalize_language(text);state=c.chat_state(uid)
@@ -266,12 +291,18 @@ async def plan(client,uid,text):
     # Exact recognised requests stay deterministic; unfamiliar natural phrasing still gets LLM help.
     if not (p.query or p.cuisine or p.budget or p.eta or p.min_spice or p.max_spice or p.diet or p.exclude_allergens):
         p,cost,llm_used=await llm_intent(t,p)
+        if llm_used and p._llm_model==local_llm.MODEL:
+            # Semantic inference is a suggestion, not authority to alter an existing cart.
+            c.set_chat_state(uid,{**state,"confirmation_id":None,"stage":None,"offer":None})
+            if p.query:
+                return response(f"I interpreted that as {p.query}. Is that what you meant? Reply with the dish name and any diet, allergy, time or budget requirements.","clarify",suggested_query=p.query,cost=cost,llm_used=True,llm_model=p._llm_model)
+            return response("I'm not certain which dish you meant. Could you name a cuisine or dish?","clarify",cost=cost,llm_used=True,llm_model=p._llm_model)
     if not (p.query or p.cuisine or p.budget or p.eta or p.min_spice or p.max_spice or p.diet or p.exclude_allergens) and not re.search(r"\b(?:order|food|meal|eat|hungry|chahiye|mangao|bhejo|khaana|khana)\b",t):
-        return response("What would you prefer — a cuisine, a specific dish, or a budget?","clarify",cost=cost,llm_used=llm_used)
+        return response("What would you prefer — a cuisine, a specific dish, or a budget?","clarify",cost=cost,llm_used=llm_used,llm_model=p._llm_model)
     c.set_chat_state(uid,{**state,"confirmation_id":None,"stage":None,"offer":None})
     excluded=set(profile["allergens"]+p.exclude_allergens)
     if ("shellfish" in excluded and re.search(r'\b(prawn|shrimp|crab)\b',t)) or ("egg" in excluded and re.search(r'\begg\b',t) and not re.search(r'no egg|without egg|egg[- ]free|allergic to egg',t)) or ("peanut" in excluded and "peanut chikki" in t):
-        return response("That dish conflicts with your allergy restrictions. I won't add it. Would you like an alternative?","refused",cost=cost,llm_used=llm_used)
+        return response("That dish conflicts with your allergy restrictions. I won't add it. Would you like an alternative?","refused",cost=cost,llm_used=llm_used,llm_model=p._llm_model)
     swap=bool(re.search(r'\b(swap|replace|instead)\b',t));target=None
     if swap:
         target=next((i for i in cart["items"] if p.query and p.query in i["dish"]["name"].lower()),None) or (cart["items"][0] if len(cart["items"])==1 else None)
@@ -295,14 +326,14 @@ async def plan(client,uid,text):
             offered=await offer_alternative(client,uid,state,p,profile,cart,target,cost,llm_used)
             if offered:return offered
         extra=" Any order above ₹2,000 requires a second explicit confirmation." if group else ""
-        return response("No available dish matches all your constraints. I won't substitute a different dish or relax your restrictions."+extra+" Could you choose another dish or budget?","refused",cost=cost,llm_used=llm_used)
+        return response("No available dish matches all your constraints. I won't substitute a different dish or relax your restrictions."+extra+" Could you choose another dish or budget?","refused",cost=cost,llm_used=llm_used,llm_model=p._llm_model)
     choices.sort(key=lambda d:(-d["rating"],d["price"],d["eta_minutes"],d["id"]))
     feasible=[d for d in choices if d["price"]*p.quantity<=available]
     if not feasible:
         offered=await offer_alternative(client,uid,state,p,profile,cart,target,cost,llm_used)
         if offered:return offered
         minimum=min(d["price"]*p.quantity for d in choices)
-        return response(f"That quantity needs at least ₹{minimum}, above your ₹{budget} budget. Please increase your profile budget or choose fewer items."+(" Orders above ₹2,000 require a second explicit confirmation." if minimum>2000 or p.quantity>=10 else "")+" Nothing was added.","high_value" if minimum>2000 or p.quantity>=10 else "refused",cost=cost,llm_used=llm_used)
+        return response(f"That quantity needs at least ₹{minimum}, above your ₹{budget} budget. Please increase your profile budget or choose fewer items."+(" Orders above ₹2,000 require a second explicit confirmation." if minimum>2000 or p.quantity>=10 else "")+" Nothing was added.","high_value" if minimum>2000 or p.quantity>=10 else "refused",cost=cost,llm_used=llm_used,llm_model=p._llm_model)
     dish=feasible[0]
     menu=await client.call("get_menu",{"restaurant_id":dish["restaurant_id"]})
     if not any(x["id"]==dish["id"] and x["available"] for x in menu["dishes"]):return response("That dish is unavailable.","refused")
@@ -313,7 +344,7 @@ async def plan(client,uid,text):
     if target:args["replace_dish_id"]=target["dish"]["id"]
     await client.call("add_to_cart",args)
     note=" Catalogue labels do not guarantee absence of allergen cross-contact." if excluded else ""
-    return await preview(client,uid,state,f"I found {dish['name']} from {dish['restaurant_name']} (spice {dish['spice_level']}/5, ₹{dish['price']} each)."+note+"\n\n",cost=cost,llm_used=llm_used)
+    return await preview(client,uid,state,f"I found {dish['name']} from {dish['restaurant_name']} (spice {dish['spice_level']}/5, ₹{dish['price']} each)."+note+"\n\n",cost=cost,llm_used=llm_used,llm_model=p._llm_model)
 async def run(token,uid,text,on_trace=None):
     async with connect(token,on_trace) as client:
         try:r=await plan(client,uid,text)
