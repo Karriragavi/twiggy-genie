@@ -1,0 +1,122 @@
+{
+  "endpoint": "https://localhost:8022/mcp",
+  "transport": "Streamable HTTP",
+  "inspector_version": "2.20.0",
+  "tests": [
+    {
+      "test": "HTTPS/HTTP health and dataset",
+      "status": "passed",
+      "details": {
+        "status": "ok",
+        "restaurants": 120,
+        "dishes": 3000
+      }
+    },
+    {
+      "test": "Missing and invalid bearer tokens rejected",
+      "status": "passed",
+      "details": 401
+    },
+    {
+      "test": "Inspector tool discovery and typed schemas",
+      "status": "passed",
+      "details": [
+        "get_profile",
+        "search_restaurants",
+        "get_menu",
+        "add_to_cart",
+        "remove_from_cart",
+        "view_cart",
+        "preview_order",
+        "place_order",
+        "track_order",
+        "cancel_order",
+        "list_orders"
+      ]
+    },
+    {
+      "test": "Inspector filtered search",
+      "status": "passed",
+      "details": {
+        "id": "D2114",
+        "name": "Mysore Masala Dosa (Regular)",
+        "price": 272,
+        "eta_minutes": 20,
+        "allergens": []
+      }
+    },
+    {
+      "test": "Inspector get_menu",
+      "status": "passed",
+      "details": null
+    },
+    {
+      "test": "allergen rejected",
+      "status": "passed",
+      "details": null
+    },
+    {
+      "test": "diet rejected",
+      "status": "passed",
+      "details": null
+    },
+    {
+      "test": "closed restaurant rejected",
+      "status": "passed",
+      "details": null
+    },
+    {
+      "test": "Over-budget cart rejected",
+      "status": "passed",
+      "details": null
+    },
+    {
+      "test": "Inspector add_to_cart and view_cart",
+      "status": "passed",
+      "details": 272
+    },
+    {
+      "test": "Invalid confirmation rejected",
+      "status": "passed",
+      "details": null
+    },
+    {
+      "test": "Preview does not place order",
+      "status": "passed",
+      "details": null
+    },
+    {
+      "test": "Cross-user confirmation rejected",
+      "status": "passed",
+      "details": null
+    },
+    {
+      "test": "Inspector place_order after preview",
+      "status": "passed",
+      "details": "TW-BC0E535A84D1"
+    },
+    {
+      "test": "Confirmation replay blocked",
+      "status": "passed",
+      "details": null
+    },
+    {
+      "test": "Inspector track_order",
+      "status": "passed",
+      "details": "PLACED"
+    },
+    {
+      "test": "Inspector cancel_order",
+      "status": "passed",
+      "details": "TW-640480E7F5FA"
+    },
+    {
+      "test": "₹2,000+ double confirmation",
+      "status": "passed",
+      "details": 2176
+    }
+  ],
+  "tls_verified": true,
+  "public_https": false,
+  "status": "passed"
+}

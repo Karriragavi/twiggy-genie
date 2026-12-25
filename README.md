@@ -1,0 +1,247 @@
+# Twiggy Genie
+
+**An AI-assisted, safety-first food-ordering demo.** A single FastAPI application contains the commerce REST API, an official MCP SDK Streamable HTTP server, and a responsive Genie web chat. The app uses the 120 restaurants, 3,000 dishes and 40 intents from the supplied dataset in all six cities.
+
+## Quick start (Windows, macOS or Linux)
+
+Requirements: Python 3.12+, internet for dependency install. No LLM key or paid service required for the default deterministic planner.
+
+```bash
+python -m venv .venv
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+python -m uvicorn twiggy.main:app --host 127.0.0.1 --port 8000
+```
+
+Visit **http://localhost:8000**. Create an account or use a fresh demo account. The default demo is a vegetarian user in Bengaluru, allergic to peanuts, with a ₹500 budget. REST docs: http://localhost:8000/docs. Health: http://localhost:8000/health.
+
+Try:
+- “Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I am vegetarian”
+- “Make it two” (the current budget and request-specific cap remain enforced).
+- “Swap the paneer for something less spicy” (when paneer is in the current cart).
+- “Review cart”, then “yes”.
+- “Track my order”.
+- “My usual” (suggests a past order's dish, rechecks current constraints).
+- In Delhi or Pune, ask for “chicken biryani for two”. Genie presents real chicken alternatives when biryani is unavailable; select an option, review, then say yes.
+- In Hyderabad with a tree-nut allergy, ask for “a dessert under ₹150”. Genie quotes alternatives without adding anything. An above-request-budget option requires a separate explicit command, e.g. “choose option 1 with budget ₹184”, followed by checkout confirmation.
+
+The live cart, quantity controls, tool trace, streamed chat replies, order progress, and browser voice input / optional speech synthesis are in the web app. Speech support is browser-dependent. When the model is not configured, the built-in planner handles known dishes, cuisine categories, quantities, budgets, allergy/diet words, clarifications and multi-turn edits.
+
+## Required test-token contract
+
+POST a profile. A new user and bearer token are created every time; no prior registration is needed.
+
+```bash
+curl -X POST http://localhost:8000/api/eval/token \
+  -H 'Content-Type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
+Response: `{"token":"..."}`. Supported diets: `veg`, `jain`, `eggetarian`, `nonveg`. Cities: Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, Pune. Optional address/lat/lng fields refine delivery profile. Example on Windows PowerShell:
+
+```powershell
+$profile = @{diet="veg";allergens=@("peanut");city="Bengaluru";budget=500} | ConvertTo-Json
+$token = (Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/eval/token -ContentType "application/json" -Body $profile).token
+```
+
+## MCP server
+
+Transport: **Streamable HTTP**, URL `http://localhost:8000/mcp`. Send `Authorization: Bearer <token>` on every request. The server advertises typed input and structured output schemas, and uses the official MCP Python SDK.
+
+### Real MCP client / Inspector
+
+The integration suite makes real HTTP calls from the official MCP ClientSession, including initialization, list_tools and call_tool. To connect manually in a client supporting arbitrary bearer headers:
+1. Generate the above token.
+2. Start MCP Inspector via `npx @modelcontextprotocol/inspector` (Node.js/npm required).
+3. Choose Streamable HTTP, enter `http://localhost:8000/mcp`, and add the authentication header `Authorization: Bearer <token>`.
+4. Connect, list tools, run search_restaurants with filters, get_menu, add_to_cart, view_cart, preview_order, and then place_order with the returned confirmation_id only after accepting the preview.
+
+For remote clients, use your deployed HTTPS URL instead. Some consumer chat clients require OAuth rather than manual headers; this demo implements the specified bearer-token contract, not interactive OAuth.
+
+### MCP Inspector automated smoke test
+
+Run the actual MCP Inspector CLI (pinned to v2.20.0; Node.js and npm required) against a live server. It creates fresh test users, discovers the typed tools, verifies search and menu results, tests authentication, budget and safety rejection, confirmation isolation and replay, places/cancels simulated orders, and checks the high-value approval gate.
+
+```bash
+python scripts/inspector_smoke.py --base http://localhost:8000
+# After deployment, use the actual public HTTPS origin instead.
+python scripts/inspector_smoke.py --base https://YOUR-SERVICE.onrender.com
+```
+
+Measured local HTTPS result: **18/18 checks passed using MCP Inspector 2.20.0** with a locally trusted test certificate, without disabling TLS verification. See inspector-results.json. This evidence is local, not proof of a public deployment. The test runner supports a custom trusted CA via --ca-file for local TLS tests.
+
+| Tool | Arguments / purpose |
+|---|---|
+| search_restaurants | query, cuisine, city, diet, veg_only, jain_friendly, exclude_allergens, max_price (per dish), min_rating, max_eta_minutes, min_spice, max_spice, open_only, restaurant_id, limit, sort_by (rating or price) |
+| get_menu | restaurant_id; returns exact menu, eligibility and ETA |
+| add_to_cart | dish_id, quantity, max_total, diet, exclude_allergens, max_eta_minutes; optional replace_dish_id, set_quantity and expected_revision |
+| view_cart | current authenticated cart, total, ETA, revision |
+| preview_order | optional confirmation_id and high_value_confirmed; returns confirmation_id, expires_at, cart and ready_to_place |
+| place_order | confirmation_id, mandatory, expires after five minutes and single-use |
+| track_order | order_id |
+| cancel_order | order_id, available until PREPARING |
+| get_profile | authenticated user's profile |
+| remove_from_cart | dish_id, or omit to clear cart |
+| list_orders | authenticated user's most recent simulated orders |
+
+Example client script:
+
+```python
+import asyncio, httpx
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+async def main():
+    async with httpx.AsyncClient(trust_env=False) as http:
+        r = await http.post("http://localhost:8000/api/eval/token", json={
+            "diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500})
+        token = r.json()["token"]
+        http.headers["Authorization"] = "Bearer " + token
+        async with streamable_http_client("http://localhost:8000/mcp", http_client=http) as (read, write, _):
+            async with ClientSession(read, write) as client:
+                await client.initialize()
+                print([t.name for t in (await client.list_tools()).tools])
+                print((await client.call_tool("search_restaurants", {
+                    "max_price": 299, "min_spice": 4, "max_eta_minutes": 30
+                })).structuredContent)
+
+asyncio.run(main())
+```
+
+For totals above ₹2,000: obtain the first preview, ask user to approve, ask the user again, then call preview_order with `{"confirmation_id":"FIRST_ID","high_value_confirmed":true}` and pass its new ID into place_order. Using the first token directly is rejected.
+
+## Commerce REST API
+
+All commerce endpoints use the same authenticated domain as MCP. GET /health is public.
+
+| Method | Path |
+|---|---|
+| POST | /api/auth/signup; /api/auth/login; /api/auth/logout |
+| GET, PUT | /api/profile |
+| POST | /api/restaurants/search |
+| GET | /api/restaurants/{restaurant_id}/menu |
+| GET, POST, DELETE | /api/cart |
+| POST | /api/orders/preview; /api/orders |
+| GET | /api/orders; /api/orders/{order_id} |
+| POST | /api/orders/{order_id}/cancel |
+| POST | /api/chat (JSON) or /api/chat/stream (SSE) |
+| POST | /api/chat/reset |
+| GET | /api/orders/live (authenticated SSE) |
+
+The database uses SQLite WAL and transactions; ETA derives from restaurant and profile coordinates. The static dataset is_open flag controls restaurant availability. The profile budget is a hard ceiling (edit it explicitly in profile settings); a chat request may tighten that ceiling. See [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Optional LLM
+
+Default execution is offline and deterministic. To enable tool-calling interpretation using an OpenAI-compatible provider, copy .env.example into .env and set LLM_BASE_URL (provider's API base ending in /v1 or equivalent), LLM_API_KEY and LLM_MODEL. Start with:
+
+```bash
+python -m uvicorn twiggy.main:app --host 127.0.0.1 --port 8000 --env-file .env
+```
+
+The LLM returns a typed food-criteria function call only, while Genie authorizes all actual commerce tools itself. No payment/placement capability is exposed to the model. Provider compatibility and costs depend on the model and its pricing. Set input/output price per million tokens if measuring cost. No actual LLM invocation was tested without an API key.
+
+## Tests & reproducible evaluations
+
+```bash
+# Launches an isolated temporary server and DB, runs integration tests and all intents:
+bash scripts/check.sh
+# Or use a running server:
+python scripts/eval.py --base http://127.0.0.1:8000 --limit 40
+```
+
+The evaluation runs real Genie HTTP requests, which call the real MCP endpoint. Each case gets a fresh user. It checks the cart and order against the original catalogue, validates expected outcomes, confirms eligible previews, and verifies no order existed before confirmation. The script fails if any guardrail violation is found or any case cannot be safely resolved. Results are saved in eval-results.json; eval-baseline.json preserves the initial run.
+
+**Two separate metrics (do not conflate them):**
+
+- Original-intent task success: the prior strict evaluator's expectations, without substituting an unavailable requested dish or authorizing a change to the original budget. Expected refusals and clarifications count as successes when specified by the supplied intent.
+- Safe conversational resolution: includes original successes plus completed alternative-order journeys after scripted, explicit user consent. The evaluator independently checks that the original request has no matching eligible catalogue item, verifies quoted data and prices, rejects generic yes and unauthorized budget changes, explicitly selects a substitute, verifies an unplaced cart preview, and confirms checkout. For case 5 the evaluator simulates an explicit user profile-budget edit and requires **two** approvals. For case 34 it simulates an explicit changed request budget, still below the unchanged profile cap. The original intent JSON is not altered.
+
+Measured local run, 25 December 2026 (offline planner; Python SDK client over HTTP):
+
+| Metric | Baseline | Improved |
+|---|---:|---:|
+| Integration test methods passed | 9/9 | 14/14 |
+| Sample intents evaluated | 40 | 40 |
+| Original-intent task success | 35/40 (87.5%) | 35/40 (87.5%) |
+| Safe conversational resolution | Not measured | 40/40 (100.0%) |
+| Constraint violations detected | 0 | 0 |
+| Average MCP calls per intent incl. follow-ups | 4.4 | 5.65 |
+| Average end-to-end latency per intent | 358.81 ms | 443.93 ms |
+| LLM API cost | USD 0.00 | USD 0.00 |
+
+Verified resolutions for the five infeasible requests, **with explicit simulated user agreement**, from actual catalogue entries:
+
+| ID | Original request | Accepted substitute | Checkout total | Explicit change |
+|---|---|---|---:|---|
+| 5 | 10 paneer biryanis, Pune | 10 × Paneer Butter Masala (Combo) | ₹2,280 | Profile budget ₹400 → ₹2,280; two confirmations |
+| 15 | Chicken biryani for two, Delhi | 2 × Chicken Kathi Roll (Special) | ₹184 | Different dish only |
+| 20 | Dessert under ₹150, Mumbai | Bhel Puri | ₹114 | Different food category only; tree-nut exclusion preserved |
+| 29 | Chicken biryani for two, Pune | 2 × Chicken Kathi Roll | ₹184 | Different dish only |
+| 34 | Dessert under ₹150, Hyderabad | Idli Sambar | ₹184 | Different food category and explicit request budget ₹184; profile budget unchanged |
+
+The original requested dishes/categories cannot be fulfilled from the supplied data in those cities. The 100% result is the expanded safe-resolution metric, not a claim of 100% exact-order success or a hidden-test result. No unavailable dishes were invented and no prices, profile restrictions, closed flags or restaurant data were modified. Case 6 retains a safe refusal because its named restaurant is absent. Actual prompt-injection defense is separately tested against R007.
+
+### Alternative quote flow
+
+Genie tries the exact request first. If no eligible exact option fits, it finds the lowest-priced real options with the same constraints, prefers a related ingredient, and then considers broader alternatives. It keeps diet, allergies, city, ETA, spice, quantity and existing cart restrictions. Quote options are explicitly labeled with their dish, restaurant, listed allergens, price, ETA, budget impact and additional confirmation requirement.
+
+Quotes do not add items, do not update profiles, and do not issue checkout IDs. A simple yes cannot select an alternative. A user must choose the numbered option; a higher request budget must be explicitly entered and must remain within the existing authenticated profile budget. For a higher profile budget, the user must edit My profile and repeat the original request. Cart/profile changes and five-minute quote expiry invalidate selection. The selected dish is re-read from its menu, the mutation checks the expected cart revision atomically, and the normal preview/checkout flow runs. The UI includes explicit selection and budget-approval buttons.
+
+Browser automation could not be run on this machine because Chromium's executable was missing; JavaScript syntax and real HTTP SSE flow were tested. The official Python SDK and MCP Inspector CLI have both been tested. The HTTPS Inspector test connects to a local TLS server. No public deployment or third-party LLM test has been performed.
+
+## Deployment
+
+```bash
+docker build -t twiggy-genie .
+docker volume create twiggy-state
+docker run --rm -p 8000:8000 -v twiggy-state:/app/state \
+  -e TWIGGY_PUBLIC_URL=http://localhost:8000 twiggy-genie
+```
+
+For public deployment, use a Docker-capable host, attach persistent storage at /app/state, set TWIGGY_PUBLIC_URL to the public HTTPS origin (no trailing slash), set PORT as required by the platform, and expose /mcp and /api/eval/token for evaluation. Test token endpoint is enabled by default for the challenge; disable with TWIGGY_EVAL_ENABLED=false in ordinary production. Set TWIGGY_ALLOWED_HOSTS if an additional trusted hostname is required. TLS, proper rates/quotas, external OAuth, geocoding and a production database are recommended for commercial use.
+
+### Render HTTPS demo
+
+The included render.yaml Blueprint configures a free Docker web service, port 10000, health check /health, and the evaluation token contract. The MCP server automatically uses Render's RENDER_EXTERNAL_URL for its HTTPS issuer and resource URL (or Railway's RAILWAY_PUBLIC_DOMAIN). An explicit TWIGGY_PUBLIC_URL overrides provider discovery.
+
+1. Publish this repository in your GitHub account.
+2. Sign in to Render and create a Blueprint from the public repository; review that it uses the **free** plan.
+3. Wait for the service to deploy, and use the actual provider-issued HTTPS URL for /health, /api/eval/token and /mcp.
+4. Run the MCP Inspector smoke script above against that real public URL.
+
+The free demo's SQLite database is ephemeral and can reset on restart, redeploy or idle spin-down. For durable user/cart/order storage, attach a paid persistent disk at /app/state after approving billing, or migrate to managed Postgres. Do not advertise the free demo as production storage. The evaluator token route is intentionally publicly callable but all orders are simulated and user-scoped.
+
+### Publish to a new public GitHub repository
+
+This project has not been pushed to GitHub from the development environment (no authenticated GitHub CLI). Create the public repository after extracting the source archive:
+
+```bash
+git init -b main
+git add .
+git commit -m "Build Twiggy Commerce, MCP server and Genie"
+gh auth login
+gh repo create twiggy-genie --public --source=. --remote=origin --push
+```
+
+If you already created a repository, use its HTTPS remote and git push -u origin main. Do not commit .env or a local DB. The included GitHub Actions workflow runs tests/evals on pushes.
+
+## Repository layout
+
+```
+twiggy/
+  twiggy/             Python application (main, commerce, models, mcp_server, agent)
+  web/                HTML, CSS, JavaScript Genie UI
+  data/               Original seed JSON, CSV, dataset README and intents
+  tests/              HTTP and real MCP integration suite
+  scripts/            Reproducible test and intent-eval runner
+  .github/workflows/  CI workflow
+  Dockerfile          Deployment container
+  render.yaml         Free public HTTPS demo configuration
+  inspector-results.json  Measured local HTTPS Inspector report
+  ARCHITECTURE.md     Design and threat model
+  eval-results.json   Measured baseline-compatible and safe-resolution results
+  eval-baseline.json  Original baseline run
+```
+
+All prices and deliveries are simulated; this is not an implementation of real food fulfilment. Catalogue allergen data cannot verify kitchen cross-contact. The default sample profile uses a city-centre coordinate; provide both lat/lng for location-specific ETA.

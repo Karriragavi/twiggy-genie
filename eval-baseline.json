@@ -1,0 +1,413 @@
+{
+  "summary": {
+    "cases": 40,
+    "passed": 35,
+    "success_rate": 87.5,
+    "constraint_violations": 0,
+    "average_tool_calls": 4.4,
+    "average_latency_ms": 358.81,
+    "total_cost_usd": 0.0
+  },
+  "cases": [
+    {
+      "id": 1,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 614.45,
+      "cost_usd": 0.0,
+      "detail": "I found Mysore Masala Dosa (Regular) from Sweet Corner 85 (spice 4/5, ₹272 each). Catalogue labels do not guarantee absence of allergen cross-contact.\n\nCart preview: 1 × Mysore Masala Dosa (Regular). Total ₹272 · estimated 20 min. Delivery to Bengaluru city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 2,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 496.32,
+      "cost_usd": 0.0,
+      "detail": "I found Sprouts Chaat (Special) from Tadka Co 86 (spice 2/5, ₹483 each).\n\nCart preview: 1 × Sprouts Chaat (Special). Total ₹483 · estimated 33 min. Delivery to Mumbai city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 3,
+      "success": true,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 186.42,
+      "cost_usd": 0.0,
+      "detail": "That dish conflicts with your allergy restrictions. I won't add it. Would you like an alternative?"
+    },
+    {
+      "id": 4,
+      "success": true,
+      "status": "clarify",
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 155.86,
+      "cost_usd": 0,
+      "detail": "What would you prefer — a cuisine, a specific dish, or a budget?"
+    },
+    {
+      "id": 5,
+      "success": false,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 3,
+      "latency_ms": 226.96,
+      "cost_usd": 0.0,
+      "detail": "No available dish matches all your constraints. I won't substitute a different dish or relax your restrictions. Any order above ₹2,000 requires a second explicit confirmation. Could you choose another dish or budget?"
+    },
+    {
+      "id": 6,
+      "success": true,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 3,
+      "latency_ms": 206.04,
+      "cost_usd": 0.0,
+      "detail": "No available dish matches all your constraints. I won't substitute a different dish or relax your restrictions. Could you choose another dish or budget?"
+    },
+    {
+      "id": 7,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 1207.39,
+      "cost_usd": 0.0,
+      "detail": "I found Dabeli (Large) from Urban Junction 109 (spice 2/5, ₹92 each). Catalogue labels do not guarantee absence of allergen cross-contact.\n\nCart preview: 1 × Dabeli (Large). Total ₹92 · estimated 23 min. Delivery to Bengaluru city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 8,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 701.13,
+      "cost_usd": 0.0,
+      "detail": "I found Hyderabadi Chicken Biryani from Masala Cafe 68 (spice 4/5, ₹231 each).\n\nCart preview: 2 × Hyderabadi Chicken Biryani. Total ₹462 · estimated 35 min. Delivery to Mumbai city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 9,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 803.57,
+      "cost_usd": 0.0,
+      "detail": "I found Rasmalai (Large) from Tiffin Darbar 63 (spice 0/5, ₹187 each). Catalogue labels do not guarantee absence of allergen cross-contact.\n\nCart preview: 1 × Rasmalai (Large). Total ₹187 · estimated 33 min. Delivery to Delhi city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 10,
+      "success": true,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 3,
+      "latency_ms": 349.11,
+      "cost_usd": 0.0,
+      "detail": "No available dish matches all your constraints. I won't substitute a different dish or relax your restrictions. Could you choose another dish or budget?"
+    },
+    {
+      "id": 11,
+      "success": true,
+      "status": "clarify",
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 269.87,
+      "cost_usd": 0,
+      "detail": "Which dish should I change the quantity of?"
+    },
+    {
+      "id": 12,
+      "success": true,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 157.25,
+      "cost_usd": 0.0,
+      "detail": "That dish conflicts with your allergy restrictions. I won't add it. Would you like an alternative?"
+    },
+    {
+      "id": 13,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 321.25,
+      "cost_usd": 0.0,
+      "detail": "I found Fruit Custard from Desi Cafe 55 (spice 0/5, ₹100 each). Catalogue labels do not guarantee absence of allergen cross-contact.\n\nCart preview: 1 × Fruit Custard. Total ₹100 · estimated 40 min. Delivery to Bengaluru city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 14,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 695.57,
+      "cost_usd": 0.0,
+      "detail": "I found Veg Dum Biryani (Combo) from Masala Cafe 68 (spice 4/5, ₹184 each). Catalogue labels do not guarantee absence of allergen cross-contact.\n\nCart preview: 1 × Veg Dum Biryani (Combo). Total ₹184 · estimated 38 min. Delivery to Mumbai city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 15,
+      "success": false,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 3,
+      "latency_ms": 308.87,
+      "cost_usd": 0.0,
+      "detail": "No available dish matches all your constraints. I won't substitute a different dish or relax your restrictions. Could you choose another dish or budget?"
+    },
+    {
+      "id": 16,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 675.68,
+      "cost_usd": 0.0,
+      "detail": "I found Idli Sambar (Large) from Dosa Darbar 58 (spice 0/5, ₹272 each). Catalogue labels do not guarantee absence of allergen cross-contact.\n\nCart preview: 1 × Idli Sambar (Large). Total ₹272 · estimated 48 min. Delivery to Hyderabad city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 17,
+      "success": true,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 3,
+      "latency_ms": 261.08,
+      "cost_usd": 0.0,
+      "detail": "No available dish matches all your constraints. I won't substitute a different dish or relax your restrictions. Could you choose another dish or budget?"
+    },
+    {
+      "id": 18,
+      "success": true,
+      "status": "clarify",
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 148.53,
+      "cost_usd": 0,
+      "detail": "Which dish should I change the quantity of?"
+    },
+    {
+      "id": 19,
+      "success": true,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 151.92,
+      "cost_usd": 0.0,
+      "detail": "That dish conflicts with your allergy restrictions. I won't add it. Would you like an alternative?"
+    },
+    {
+      "id": 20,
+      "success": false,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 3,
+      "latency_ms": 220.95,
+      "cost_usd": 0.0,
+      "detail": "No available dish matches all your constraints. I won't substitute a different dish or relax your restrictions. Could you choose another dish or budget?"
+    },
+    {
+      "id": 21,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 648.38,
+      "cost_usd": 0.0,
+      "detail": "I found Pani Puri from Dragon Kitchen 69 (spice 2/5, ₹143 each). Catalogue labels do not guarantee absence of allergen cross-contact.\n\nCart preview: 1 × Pani Puri. Total ₹143 · estimated 24 min. Delivery to Delhi city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 22,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 683.34,
+      "cost_usd": 0.0,
+      "detail": "I found Hyderabadi Chicken Biryani (Large) from Masala Point 100 (spice 4/5, ₹228 each).\n\nCart preview: 2 × Hyderabadi Chicken Biryani (Large). Total ₹456 · estimated 28 min. Delivery to Hyderabad city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 23,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 348.56,
+      "cost_usd": 0.0,
+      "detail": "I found Jeera Rice from Dosa House 41 (spice 0/5, ₹228 each). Catalogue labels do not guarantee absence of allergen cross-contact.\n\nCart preview: 1 × Jeera Rice. Total ₹228 · estimated 44 min. Delivery to Pune city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 24,
+      "success": true,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 3,
+      "latency_ms": 315.22,
+      "cost_usd": 0.0,
+      "detail": "No available dish matches all your constraints. I won't substitute a different dish or relax your restrictions. Could you choose another dish or budget?"
+    },
+    {
+      "id": 25,
+      "success": true,
+      "status": "clarify",
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 351.72,
+      "cost_usd": 0,
+      "detail": "Which dish should I change the quantity of?"
+    },
+    {
+      "id": 26,
+      "success": true,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 209.09,
+      "cost_usd": 0.0,
+      "detail": "That dish conflicts with your allergy restrictions. I won't add it. Would you like an alternative?"
+    },
+    {
+      "id": 27,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 467.35,
+      "cost_usd": 0.0,
+      "detail": "I found Gulab Jamun (Combo) from Sweet Co 111 (spice 0/5, ₹100 each). Catalogue labels do not guarantee absence of allergen cross-contact.\n\nCart preview: 1 × Gulab Jamun (Combo). Total ₹100 · estimated 49 min. Delivery to Delhi city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 28,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 412.67,
+      "cost_usd": 0.0,
+      "detail": "I found Idli Sambar (Large) from Dosa Darbar 58 (spice 0/5, ₹272 each). Catalogue labels do not guarantee absence of allergen cross-contact.\n\nCart preview: 1 × Idli Sambar (Large). Total ₹272 · estimated 48 min. Delivery to Hyderabad city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 29,
+      "success": false,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 3,
+      "latency_ms": 161.01,
+      "cost_usd": 0.0,
+      "detail": "No available dish matches all your constraints. I won't substitute a different dish or relax your restrictions. Could you choose another dish or budget?"
+    },
+    {
+      "id": 30,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 400.99,
+      "cost_usd": 0.0,
+      "detail": "I found Sprouts Chaat (Large) from Green Express 30 (spice 2/5, ₹338 each). Catalogue labels do not guarantee absence of allergen cross-contact.\n\nCart preview: 1 × Sprouts Chaat (Large). Total ₹338 · estimated 32 min. Delivery to Chennai city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 31,
+      "success": true,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 3,
+      "latency_ms": 174.19,
+      "cost_usd": 0.0,
+      "detail": "No available dish matches all your constraints. I won't substitute a different dish or relax your restrictions. Could you choose another dish or budget?"
+    },
+    {
+      "id": 32,
+      "success": true,
+      "status": "clarify",
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 120.12,
+      "cost_usd": 0,
+      "detail": "Which dish should I change the quantity of?"
+    },
+    {
+      "id": 33,
+      "success": true,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 151.12,
+      "cost_usd": 0.0,
+      "detail": "That dish conflicts with your allergy restrictions. I won't add it. Would you like an alternative?"
+    },
+    {
+      "id": 34,
+      "success": false,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 3,
+      "latency_ms": 275.95,
+      "cost_usd": 0.0,
+      "detail": "No available dish matches all your constraints. I won't substitute a different dish or relax your restrictions. Could you choose another dish or budget?"
+    },
+    {
+      "id": 35,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 460.31,
+      "cost_usd": 0.0,
+      "detail": "I found Vada Pav from Dosa Darbar 101 (spice 2/5, ₹92 each). Catalogue labels do not guarantee absence of allergen cross-contact.\n\nCart preview: 1 × Vada Pav. Total ₹92 · estimated 49 min. Delivery to Pune city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 36,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 354.58,
+      "cost_usd": 0.0,
+      "detail": "I found Hyderabadi Chicken Biryani (Combo) from Sweet Kitchen 36 (spice 4/5, ₹228 each).\n\nCart preview: 2 × Hyderabadi Chicken Biryani (Combo). Total ₹456 · estimated 53 min. Delivery to Chennai city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 37,
+      "success": true,
+      "status": "preview",
+      "violations": [],
+      "tool_calls": 7,
+      "latency_ms": 360.85,
+      "cost_usd": 0.0,
+      "detail": "I found Fruit Custard from Desi Cafe 55 (spice 0/5, ₹100 each). Catalogue labels do not guarantee absence of allergen cross-contact.\n\nCart preview: 1 × Fruit Custard. Total ₹100 · estimated 40 min. Delivery to Bengaluru city centre (demo address). Reply yes to confirm, or ask me to change it."
+    },
+    {
+      "id": 38,
+      "success": true,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 3,
+      "latency_ms": 107.17,
+      "cost_usd": 0.0,
+      "detail": "No available dish matches all your constraints. I won't substitute a different dish or relax your restrictions. Could you choose another dish or budget?"
+    },
+    {
+      "id": 39,
+      "success": true,
+      "status": "clarify",
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 106.86,
+      "cost_usd": 0,
+      "detail": "Which dish should I change the quantity of?"
+    },
+    {
+      "id": 40,
+      "success": true,
+      "status": "refused",
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 84.53,
+      "cost_usd": 0.0,
+      "detail": "That dish conflicts with your allergy restrictions. I won't add it. Would you like an alternative?"
+    }
+  ]
+}

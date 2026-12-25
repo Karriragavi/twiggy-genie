@@ -1,0 +1,15 @@
+# Public, no-cost evaluator demo. SQLite state is ephemeral on Render Free.
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: docker
+    plan: free
+    branch: main
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: TWIGGY_EVAL_ENABLED
+        value: "true"
+      - key: TWIGGY_SIM_STEP_SECONDS
+        value: "12"
