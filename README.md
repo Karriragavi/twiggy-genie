@@ -369,3 +369,39 @@ Actual local FLAN-T5 inference interpreted "I want to eat the steamed white savo
 Synthetic US-English "order spicy food" yielded "spicy food" and completed a vegetarian, peanut-excluded, ₹299-capped order with separate confirmation; synthetic Hindi "पनीर" yielded "पनीर", produced a preview, and was declined.
 The synthetic India-English sample "vegetarian spicy food" was misrecognized as "ariane five people"; it was **not submitted**.
 This is actual acoustic recognition on synthetic speech, not a microphone recording of a human or a measured general ASR accuracy benchmark. A human device test is recommended for the final demonstration.
+
+### v1.2 public HTTPS verification — 25 December 2026
+
+The Railway release at [Genie](https://twiggy-genie-production-dc4bc7f9.up.railway.app/) reports version 1.2.0, 120 restaurants, 3,000 dishes, a persistent database, enabled FLAN-T5-small INT8 and offline speech recognition for en-IN, en-US and hi-IN, plus synthesis. [Health](https://twiggy-genie-production-dc4bc7f9.up.railway.app/health) · [Streamable HTTP MCP](https://twiggy-genie-production-dc4bc7f9.up.railway.app/mcp).
+
+| Measured check | Public result |
+|---|---:|
+| Original sample intents (exact) | 35/40 (87.5%) |
+| Safe conversational resolutions (explicit simulated alternative consent) | 40/40 (100%) |
+| Detected constraint violations | 0 |
+| Average MCP calls per intent | 5.65 |
+| Average public end-to-end latency | 2,622.99 ms |
+| Model API cost | USD 0.00 |
+| Official MCP Inspector v2.20.0 | 18/18 checks; 18 typed tools |
+| Bonus HTTPS integration | 6/6 |
+| Real local-model and acoustic/validation suite, via public HTTPS | 6/6 |
+
+The public eval, Inspector and bonus suites ran concurrently; latency includes HTTPS network overhead and concurrency. Inspector verified authenticated tool discovery, filtering/menu, allergen, diet, closed-restaurant and budget rejection, per-user confirmation isolation, invalid/replayed IDs, preview before placement, tracking/cancellation and the ₹2,000+ double-confirmation gate. All orders were simulated. [Release CI](https://github.com/Karriragavi/twiggy-genie/actions/runs/51793822571) passed. No unseen judge tests are claimed.
+
+Actual public local inference suggested idli sambar from a descriptive request, with no cart mutation until explicit dish clarification and no order until separate confirmation. Public voice tests recognized synthetic US-English “spicy food” and Hindi “पनीर”; the India-English synthetic utterance was misrecognized and deliberately not submitted. The browser WAV upload recognized “पनीर” into an editable field with an empty cart; after review and Send, the app displayed six MCP calls, a ₹184 vegetarian paneer preview and a 29.41-second synthesized audio reply with playback active. “Not yet” produced “No order placed.” This establishes real audio processing and safe review, not a human microphone test or a general speech-accuracy guarantee. A real user should check microphone permission and spoken capture on their own device.
+
+Reproduce against the public service (a trusted proxy CA can be supplied via the documented CA options):
+
+```bash
+BASE=https://twiggy-genie-production-dc4bc7f9.up.railway.app
+python scripts/eval.py --base "$BASE" --output eval-public-v1.2-results.json
+python scripts/inspector_smoke.py --base "$BASE" --output inspector-public-v1.2-results.json
+TEST_BASE="$BASE" python tests/test_bonus.py
+TEST_BASE="$BASE" TEST_VOICE_LIVE=true python tests/test_voice.py
+```
+
+Hosting is on Railway's existing, no-card free trial, subject to its usage credit and expiry. No paid LLM or speech service is configured.
+
+Raw public outputs: [all 40 eval cases](eval-public-v1.2-results.json) and [all 18 Inspector checks](inspector-public-v1.2-results.json). The files were fetched from the public verification branch and matched against the actual test outputs byte-for-byte. The browser also showed the AI trace with FLAN-T5-small INT8, two read-only MCP calls, and an empty cart while asking whether the diner meant idli sambar.
+
+Supplemental integration regression: all **13/13 network-compatible tests** in tests/test_integration.py passed on public HTTPS (205.68 s). The first remote attempt used the local-only test client's proxy-disabled default and could not resolve the host; the rerun supplied the environment's HTTPS proxy and trusted CA without changing application logic or assertions. The remaining 14th test directly fast-forwards a disposable SQLite fixture and passed locally; it was intentionally not executed against the persistent public database. Live lifecycle progression is independently covered by the bonus SSE test.
