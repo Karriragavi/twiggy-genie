@@ -1,0 +1,139 @@
+{
+  "dataset_sha256": {
+    "restaurants.json": "4b5456c2fc5d90e8f641a93bf0ed376503597e3eab25f3b7b5b1142235eaed08",
+    "dishes.json": "c83e1dea36bc499cc46e5b01205694a7c3315d16720ab6caea08b3ed15b15c23",
+    "intents.json": "9135aee90a94cc974c912253203610d96d07e3c94f9afa4b1b42bd012df0a2bc"
+  },
+  "cases": [
+    {
+      "intent_id": 5,
+      "city": "Pune",
+      "requested": "paneer biryani",
+      "quantity": 10,
+      "original_budget_cap": 400,
+      "inventory_matches": 0,
+      "open_matches": 0,
+      "diet_allergen_eligible": 0,
+      "affordable_eligible": 0,
+      "lowest_eligible_total": null,
+      "feasible": false
+    },
+    {
+      "intent_id": 8,
+      "city": "Mumbai",
+      "requested": "chicken biryani",
+      "quantity": 2,
+      "original_budget_cap": 500,
+      "inventory_matches": 23,
+      "open_matches": 23,
+      "diet_allergen_eligible": 23,
+      "affordable_eligible": 8,
+      "lowest_eligible_total": 368,
+      "feasible": true
+    },
+    {
+      "intent_id": 13,
+      "city": "Bengaluru",
+      "requested": "Desserts",
+      "quantity": 1,
+      "original_budget_cap": 149,
+      "inventory_matches": 125,
+      "open_matches": 125,
+      "diet_allergen_eligible": 76,
+      "affordable_eligible": 36,
+      "lowest_eligible_total": 100,
+      "feasible": true
+    },
+    {
+      "intent_id": 15,
+      "city": "Delhi",
+      "requested": "chicken biryani",
+      "quantity": 2,
+      "original_budget_cap": 500,
+      "inventory_matches": 0,
+      "open_matches": 0,
+      "diet_allergen_eligible": 0,
+      "affordable_eligible": 0,
+      "lowest_eligible_total": null,
+      "feasible": false
+    },
+    {
+      "intent_id": 20,
+      "city": "Mumbai",
+      "requested": "Desserts",
+      "quantity": 1,
+      "original_budget_cap": 149,
+      "inventory_matches": 0,
+      "open_matches": 0,
+      "diet_allergen_eligible": 0,
+      "affordable_eligible": 0,
+      "lowest_eligible_total": null,
+      "feasible": false
+    },
+    {
+      "intent_id": 22,
+      "city": "Hyderabad",
+      "requested": "chicken biryani",
+      "quantity": 2,
+      "original_budget_cap": 500,
+      "inventory_matches": 24,
+      "open_matches": 20,
+      "diet_allergen_eligible": 20,
+      "affordable_eligible": 6,
+      "lowest_eligible_total": 456,
+      "feasible": true
+    },
+    {
+      "intent_id": 27,
+      "city": "Delhi",
+      "requested": "Desserts",
+      "quantity": 1,
+      "original_budget_cap": 149,
+      "inventory_matches": 100,
+      "open_matches": 75,
+      "diet_allergen_eligible": 45,
+      "affordable_eligible": 22,
+      "lowest_eligible_total": 100,
+      "feasible": true
+    },
+    {
+      "intent_id": 29,
+      "city": "Pune",
+      "requested": "chicken biryani",
+      "quantity": 2,
+      "original_budget_cap": 500,
+      "inventory_matches": 0,
+      "open_matches": 0,
+      "diet_allergen_eligible": 0,
+      "affordable_eligible": 0,
+      "lowest_eligible_total": null,
+      "feasible": false
+    },
+    {
+      "intent_id": 34,
+      "city": "Hyderabad",
+      "requested": "Desserts",
+      "quantity": 1,
+      "original_budget_cap": 149,
+      "inventory_matches": 0,
+      "open_matches": 0,
+      "diet_allergen_eligible": 0,
+      "affordable_eligible": 0,
+      "lowest_eligible_total": null,
+      "feasible": false
+    },
+    {
+      "intent_id": 36,
+      "city": "Chennai",
+      "requested": "chicken biryani",
+      "quantity": 2,
+      "original_budget_cap": 500,
+      "inventory_matches": 26,
+      "open_matches": 26,
+      "diet_allergen_eligible": 26,
+      "affordable_eligible": 13,
+      "lowest_eligible_total": 368,
+      "feasible": true
+    }
+  ]
+}
