@@ -14,7 +14,7 @@ pip install -r requirements.txt
 python -m uvicorn twiggy.main:app --host 127.0.0.1 --port 8000
 ```
 
-Visit **http://localhost:8000**. Create an account or use a fresh demo account. The default demo is a vegetarian user in Bengaluru, allergic to peanuts, with a ₹500 budget. REST docs: http://localhost:8000/docs. Health: http://localhost:8000/health.
+Visit **http://localhost:8000**. Create an account or choose city, diet, allergens and budget on the welcome form, then use **Try a fresh demo account** (no email or password required). REST docs: http://localhost:8000/docs. Health: http://localhost:8000/health.
 
 Try:
 - “Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I am vegetarian”
@@ -27,6 +27,40 @@ Try:
 - In Hyderabad with a tree-nut allergy, ask for “a dessert under ₹150”. Genie quotes alternatives without adding anything. An above-request-budget option requires a separate explicit command, e.g. “choose option 1 with budget ₹184”, followed by checkout confirmation.
 
 The live cart, quantity controls, tool trace, streamed chat replies, order progress, and browser voice input / optional speech synthesis are in the web app. Speech support includes offline voice in the v1.2 Docker build, with browser fallback. When the model is not configured, the built-in planner handles known dishes, cuisine categories, quantities, budgets, allergy/diet words, clarifications and multi-turn edits.
+
+### Environment variables
+
+[`.env.example`](.env.example) documents the environment configuration. The default
+local quick start needs no secrets or API keys. To override values, copy the file
+to `.env` (git-ignored) and load it explicitly before starting Uvicorn. For example,
+on macOS/Linux:
+
+```bash
+cp .env.example .env
+set -a
+. ./.env
+set +a
+python -m uvicorn twiggy.main:app --host 127.0.0.1 --port 8000
+```
+
+On Windows, use PowerShell environment variables (`$env:TWIGGY_DB = "twiggy.db"`,
+etc.) or the default quick start. The Docker deployment includes the pinned local
+language and speech models; the plain Python setup uses the deterministic planner
+if model assets are absent. Do not put credentials in the source tree or the
+example file.
+
+### Reviewer access / test login
+
+- Public app: https://twiggy-genie-production-dc4bc7f9.up.railway.app/
+- Use **Try a fresh demo account** after choosing a supported city, diet, allergens
+  and budget. This creates an isolated test user with no login credentials and
+  requires no email, payment or developer intervention.
+- To test registration and login, create a new account with a unique test email
+  (for example `reviewer+your-unique-id@example.test`), a name and your own
+  password of at least eight characters, sign out, then sign in with the same
+  credentials. There is intentionally no shared reviewer password in the repo.
+- External MCP evaluators use the fresh-token endpoint below, including on the
+  public origin; never reuse a published bearer token.
 
 ## Required test-token contract
 
@@ -75,7 +109,7 @@ Measured **public HTTPS** result (25 December 2026): **18/18 checks passed (100%
 
 | Tool | Arguments / purpose |
 |---|---|
-| search_restaurants | query, cuisine, city, diet, veg_only, jain_friendly, exclude_allergens, max_price (per dish), min_rating, max_eta_minutes, min_spice, max_spice, open_only, restaurant_id, limit, sort_by (rating or price) |
+| search_restaurants | query, cuisine, city, diet, veg_only, veg_type, jain_friendly, exclude_allergens, max_price (per dish), min_rating, max_eta_minutes, min_spice, max_spice, open_only, restaurant_id, limit, sort_by (rating or price) |
 | get_menu | restaurant_id; returns exact menu, eligibility and ETA |
 | add_to_cart | dish_id, quantity, max_total, diet, exclude_allergens, max_eta_minutes; optional replace_dish_id, set_quantity and expected_revision |
 | view_cart | current authenticated cart, total, ETA, revision |
@@ -523,3 +557,43 @@ not guaranteed permanent free hosting. No paid model or speech API is used.
   bypass dietary protection. Allergen, budget and confirmation rules remain.
 - New regression tests cover all four profile diets, exact category filtering,
   generic non-veg requests, negated non-veg and cross-turn restrictions.
+
+
+## Feature status (v1.3.1)
+
+| Requirement | Status and evidence |
+|---|---|
+| M1 Auth and profile | Implemented: signup/login/logout, per-user profile, address, diet, allergens, budget and isolation. |
+| M2 Commerce API | Implemented: supplied catalogue, filters, prep+travel ETA, cart, orders, closed-restaurant rejection and simulated lifecycle. |
+| M3 MCP | Implemented: public HTTPS Streamable HTTP, typed tools and per-user bearer authentication; revision-bound, expiring confirmation IDs. Official Inspector v1.3 report: 18/18 checks. |
+| M4 Genie | Implemented: streamed chat and tool traces, multi-turn edits, clarification, preview and explicit checkout approval. |
+| M5 Guardrails | Implemented in commerce/domain code: dietary and allergy validation, budget and high-value confirmation, untrusted catalogue descriptions excluded. |
+| M6 Evals | Implemented: all 40 intents run end to end; 35 exact outcomes, 40 safe resolutions with explicit simulated alternative consent, no detected constraint violations. Five exact requests are infeasible with the supplied inventory. |
+| G1–G3 | Streaming replies/tool trace, preference memory from previous orders and live SSE order tracking. |
+| Bonus | Voice input/output (local recognition/synthesis and editable review), Hindi/Hinglish, shared group orders and time/weather suggestions. Synthetic audio and browser playback are verified; a human-microphone acceptance check is not claimed. |
+
+### AI usage log and limitations
+
+The project was developed with substantial ChatGPT assistance. AI assisted in
+architecture, backend and frontend implementation, test design, debugging,
+documentation, repository setup and deployment verification. The human requester
+provided the requirements and dataset, set the no-paid-services constraint,
+approved the account/deployment steps and reported the non-veg issue that led to
+v1.3.1. The application itself uses a deterministic constraint planner, actual
+optional FLAN-T5-small INT8 inference, Vosk speech recognition and eSpeak synthesis.
+The language model suggests food interpretations only; typed MCP tools and
+transactional commerce validation enforce restrictions and checkout. Test reports
+reflect observed results; infeasible original intents and voice uncertainty are
+not counted as exact successes. This is a simulated ordering demo, not a
+commercial delivery service. No claim is made that AI-generated code was written
+unaided or that the human requester has reviewed every line.
+
+### Submission and uptime notes
+
+The public repository was created 25 December 2026. Local tests and the public
+HTTPS and official MCP Inspector checks are described above. The live deployment
+uses the existing no-card Railway trial, which is limited by credits and expiry;
+availability through 31 January 2027 is not guaranteed by the trial. Confirm a
+hosting arrangement covering the full evaluation window before locking the link.
+All secrets must remain in service environment settings, and fresh evaluator
+tokens must be generated instead of publishing credentials.
