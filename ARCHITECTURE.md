@@ -5,7 +5,7 @@ flowchart LR
   UI["Genie web · SSE chat + cart"] --> API["FastAPI · auth / chat / commerce REST"]
   EXT["MCP-capable assistant / Inspector"] -->|Bearer · Streamable HTTP| MCP["Official FastMCP server /mcp"]
   API --> PLAN["Genie constrained planner"]
-  PLAN -->|optional typed intent extraction only| LLM["OpenAI-compatible LLM"]
+  PLAN -->|bounded read-only suggestions| LLM["Local FLAN-T5 INT8 / optional external LLM"]
   PLAN -->|official MCP ClientSession over HTTP| MCP
   MCP --> DOMAIN["Commerce domain · constraints + atomic writes"]
   API --> DOMAIN
@@ -21,6 +21,39 @@ flowchart LR
 - SQLite stores users, scrypt password hashes, SHA-256 hashes of random seven-day access tokens, carts, per-user constraints, cart revisions, confirmation records, orders and conversational state. It does not store passwords or raw access tokens. Foreign keys and transactions prevent partial mutation; every cart, confirmation and order lookup is user scoped.
 - REST and MCP share the same commerce domain. Genie calls the actual MCP endpoint using the official Python SDK, not a second copy of commerce rules. A stateless MCP server authenticates every HTTP request. The optional LLM only extracts search criteria via a typed function call; it receives user text, not catalogue descriptions or tokens.
 - An application-level per-user async lock serializes Genie turns in a single worker. SQLite serializes mutation transactions independently of the web agent. For horizontally scaled deployment, migrate to a shared transactional database and distributed chat locks.
+
+### Relational data model
+
+The immutable catalogue is separate from the SQLite state. This diagram is a
+logical relationship view; dish IDs in cart/group items refer to JSON catalogue
+records, while order contents are frozen JSON snapshots.
+
+```mermaid
+erDiagram
+    RESTAURANT ||--o{ DISH : offers
+    USER ||--o{ TOKEN : owns
+    USER ||--o{ CART_ITEM : owns
+    DISH ||--o{ CART_ITEM : referenced_by
+    USER ||--o{ CONFIRMATION : authorizes
+    USER ||--o{ ORDER : owns
+    USER ||--o| CHAT_STATE : has
+    USER ||--o{ GROUP : hosts
+    USER ||--o{ GROUP_MEMBER : joins
+    GROUP ||--o{ GROUP_MEMBER : includes
+    GROUP_MEMBER ||--o{ GROUP_ITEM : contributes
+    DISH ||--o{ GROUP_ITEM : referenced_by
+```
+
+### Engineering trade-offs
+
+| Decision | Benefit | Limitation / next step |
+|---|---|---|
+| Immutable seed catalogue | Deterministic benchmark, stable IDs, injection isolation | Does not reflect real-time stock or opening hours. |
+| SQLite WAL and one replica | Atomic per-user state, minimal hosting cost | Shared database and distributed locks for horizontal scaling. |
+| Constrained planner + local model | No paid inference API, explicit guardrails | Small-model uncertainty leads to clarification rather than guessing. |
+| Per-user bearer tokens | Simple interoperability with Inspector and manual-header MCP clients | OAuth/OIDC required for clients that insist on interactive OAuth. |
+| Simulated lifecycle and ETA | Reproducible tests and live progress | Not real fulfilment, traffic prediction or ingredient cross-contact assurance. |
+| Offline speech candidate review | No paid speech API; explicit edit and consent | Accent recognition can vary; manual microphone testing remains useful. |
 
 ## Guardrails
 
